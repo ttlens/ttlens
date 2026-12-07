@@ -19,6 +19,7 @@ pub struct Options {
     pub packet_size: u16,
     pub resolve_dns: bool,
     pub ipv6_only: bool,
+    pub backend: Backend,
 }
 
 impl Default for Options {
@@ -30,6 +31,7 @@ impl Default for Options {
             packet_size: 64,
             resolve_dns: true,
             ipv6_only: false,
+            backend: Backend::Auto,
         }
     }
 }
@@ -122,7 +124,7 @@ impl Trace {
                 Ok(address) => address,
                 Err(message) => return finish(Phase::Failed(message)),
             };
-            let prober = match AnyProber::new(Backend::Auto) {
+            let prober = match AnyProber::new(options.backend) {
                 Ok(prober) => prober,
                 Err(message) => return finish(Phase::Failed(message)),
             };
@@ -221,6 +223,7 @@ mod tests {
             packet_size: 128,
             resolve_dns: false,
             ipv6_only: true,
+            backend: Backend::Auto,
         };
         let target = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
         let cfg = o.session_config(target);

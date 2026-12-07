@@ -10,6 +10,7 @@ use ttlens_core::{Resolver, Snapshot};
 
 use crate::chart::{self, LineStyle, Series};
 use crate::history::History;
+use crate::settings::{self, BackendChoice, Settings, ThemeChoice};
 use crate::table;
 use crate::theme::Palette;
 use crate::trace::{Options, Phase, Trace};
@@ -54,19 +55,28 @@ pub struct TtlensApp {
     selected: Option<usize>,
     history: History,
     logo: Option<egui::TextureHandle>,
-    theme: egui::ThemePreference,
+    /// Defaults from the Settings page; saved on exit.
+    settings: Settings,
 }
 
 impl TtlensApp {
-    pub fn new(runtime: Handle, ctx: &egui::Context, icon: Option<&egui::IconData>) -> Self {
+    pub fn new(
+        runtime: Handle,
+        ctx: &egui::Context,
+        icon: Option<&egui::IconData>,
+        settings: Settings,
+    ) -> Self {
         let logo = icon.map(|icon| {
             let size = [icon.width as usize, icon.height as usize];
             let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
             ctx.load_texture("logo", image, egui::TextureOptions::LINEAR)
         });
+        ctx.set_theme(settings.theme.preference());
+        let mut options = Options::default();
+        settings.apply_to(&mut options);
         Self {
             runtime,
-            options: Options::default(),
+            options,
             trace: None,
             resolver: Resolver::system(),
             message: None,
@@ -74,7 +84,7 @@ impl TtlensApp {
             selected: None,
             history: History::default(),
             logo,
-            theme: egui::ThemePreference::Dark,
+            settings,
         }
     }
 
@@ -166,16 +176,18 @@ impl TtlensApp {
             });
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 // Right-to-left, so "Dark" is added first and appears on the right.
-                for (preference, label) in [
-                    (egui::ThemePreference::Dark, "Dark"),
-                    (egui::ThemePreference::Light, "Light"),
+                for (choice, label) in [
+                    (ThemeChoice::Dark, "Dark"),
+                    (ThemeChoice::Light, "Light"),
+                    (ThemeChoice::System, "Auto"),
                 ] {
                     if ui
-                        .selectable_label(self.theme == preference, label)
+                        .selectable_label(self.settings.theme == choice, label)
+                        .on_hover_text(choice.label())
                         .clicked()
                     {
-                        self.theme = preference;
-                        ui.ctx().set_theme(preference);
+                        self.settings.theme = choice;
+                        ui.ctx().set_theme(choice.preference());
                     }
                 }
             });
@@ -499,9 +511,109 @@ impl TtlensApp {
         ui.add_space(GAP);
         self.footer(ui, &rows);
     }
+
+    fn settings_page(&mut self, ui: &mut egui::Ui, p: &Palette, active: bool) {
+        ui.label(RichText::new("Settings").size(20.0).strong());
+        ui.label(
+            RichText::new("Defaults for new traces. Changes are saved automatically.")
+                .color(p.text_weak),
+        );
+        ui.add_space(GAP);
+
+        let before = self.settings.clone();
+        let s = &mut self.settings;
+        card(ui, p, 16, 14, |ui| {
+            ui.label(RichText::new("Probing").strong());
+            ui.add_space(6.0);
+            egui::Grid::new("settings-probing")
+                .num_columns(2)
+                .spacing([24.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label("Interval");
+                    ui.add(
+                        egui::DragValue::new(&mut s.interval_secs)
+                            .range(0.2..=60.0)
+                            .speed(0.1)
+                            .suffix(" s"),
+                    );
+                    ui.end_row();
+                    ui.label("Packet size");
+                    ui.add(
+                        egui::DragValue::new(&mut s.packet_size)
+                            .range(0..=1400)
+                            .suffix(" bytes"),
+                    );
+                    ui.end_row();
+                    ui.label("Max hops");
+                    ui.add(egui::DragValue::new(&mut s.max_hops).range(1..=255));
+                    ui.end_row();
+                    ui.label("Backend");
+                    egui::ComboBox::from_id_salt("settings-backend")
+                        .selected_text(s.backend.label())
+                        .width(180.0)
+                        .show_ui(ui, |ui| {
+                            for choice in BackendChoice::ALL {
+                                ui.selectable_value(&mut s.backend, choice, choice.label());
+                            }
+                        });
+                    ui.end_row();
+                    ui.label("Resolve DNS");
+                    ui.checkbox(&mut s.resolve_dns, "Show host names");
+                    ui.end_row();
+                });
+            if s.backend == BackendChoice::Raw {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "Raw sockets need Administrator on Windows (CAP_NET_RAW on Linux). \
+                         On Windows, router replies may not arrive; see the README.",
+                    )
+                    .color(p.warn),
+                );
+            }
+        });
+        ui.add_space(GAP);
+        card(ui, p, 16, 14, |ui| {
+            ui.label(RichText::new("Appearance").strong());
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Theme");
+                ui.add_space(24.0);
+                for choice in ThemeChoice::ALL {
+                    ui.selectable_value(&mut s.theme, choice, choice.label());
+                }
+            });
+        });
+        ui.add_space(GAP);
+        ui.horizontal(|ui| {
+            if ui.button("Reset to defaults").clicked() {
+                *s = Settings::default();
+            }
+            if active {
+                ui.label(
+                    RichText::new("A trace is running; new values apply to the next one.")
+                        .color(p.text_weak),
+                );
+            }
+        });
+
+        if self.settings != before {
+            self.settings = self.settings.clone().sanitized();
+            if self.settings.theme != before.theme {
+                ui.ctx().set_theme(self.settings.theme.preference());
+            }
+            if !active {
+                self.settings.apply_to(&mut self.options);
+            }
+        }
+    }
 }
 
 impl eframe::App for TtlensApp {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, settings::KEY, &self.settings);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Resolver lookups spawn tasks, which needs the runtime context.
         let _runtime = self.runtime.enter();
@@ -533,6 +645,7 @@ impl eframe::App for TtlensApp {
             )
             .show(ui, |ui| match self.page {
                 Page::Trace => self.trace_page(ui, &p, snapshot.as_ref(), active),
+                Page::Settings => self.settings_page(ui, &p, active),
                 other => {
                     ui.label(RichText::new(other.label()).size(20.0).strong());
                     ui.label(

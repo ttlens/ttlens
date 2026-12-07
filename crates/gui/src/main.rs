@@ -4,6 +4,7 @@
 mod app;
 mod chart;
 mod history;
+mod settings;
 mod table;
 mod theme;
 mod trace;
@@ -38,11 +39,16 @@ fn main() -> eframe::Result {
         },
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
-            cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
+            let saved = cc
+                .storage
+                .and_then(|storage| eframe::get_value::<settings::Settings>(storage, settings::KEY))
+                .unwrap_or_default()
+                .sanitized();
             Ok(Box::new(app::TtlensApp::new(
                 handle,
                 &cc.egui_ctx,
                 icon.as_deref(),
+                saved,
             )))
         }),
     )
