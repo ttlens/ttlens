@@ -1,6 +1,6 @@
 [package]
-name = "hoptrace-cli"
-description = "Command-line front end for hoptrace"
+name = "ttlens-cli"
+description = "Command-line front end for ttlens"
 version.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,11 +11,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "hoptrace"
+name = "ttlens"
 path = "src/main.rs"
 
 [dependencies]
-hoptrace-core = { version = "0.1.0", path = "../core" }
+ttlens-core = { version = "0.1.0", path = "../core" }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 serde_json = "1.0.156"

@@ -6,9 +6,9 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use hoptrace_core::{resolve_host, AnyProber, Backend, IpFamily, Session, SessionConfig, Snapshot};
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
+use ttlens_core::{resolve_host, AnyProber, Backend, IpFamily, Session, SessionConfig, Snapshot};
 
 /// The options as edited in the window.
 #[derive(Debug, Clone, PartialEq)]

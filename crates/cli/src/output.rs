@@ -4,8 +4,8 @@ use std::fmt::Write;
 use std::net::IpAddr;
 use std::time::Duration;
 
-use hoptrace_core::{Hop, Snapshot};
 use serde_json::{json, Value};
+use ttlens_core::{Hop, Snapshot};
 
 /// Resolves an address to a host name, if one is known.
 pub type Names<'a> = &'a dyn Fn(IpAddr) -> Option<String>;
@@ -162,8 +162,8 @@ pub fn render_csv(snap: &Snapshot, names: Names) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hoptrace_core::HopStats;
     use std::net::Ipv4Addr;
+    use ttlens_core::HopStats;
 
     fn hop(addrs: &[Ipv4Addr], replies_ms: &[u64], timeouts: u32) -> Hop {
         let mut stats = HopStats::new();

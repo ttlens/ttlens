@@ -1,4 +1,4 @@
-//! hoptrace-core: probing abstraction, per-hop statistics and the session engine.
+//! ttlens-core: probing abstraction, per-hop statistics and the session engine.
 
 pub mod backend;
 #[cfg(windows)]

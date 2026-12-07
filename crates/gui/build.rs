@@ -1,4 +1,4 @@
-//! Embeds the application icon and version information in `hoptrace-gui.exe` on Windows.
+//! Embeds the application icon and version information in `ttlens-gui.exe` on Windows.
 
 use std::path::Path;
 
@@ -8,18 +8,18 @@ fn main() {
         return;
     }
 
-    let icon = Path::new("../../assets/hoptrace.ico");
+    let icon = Path::new("../../assets/ttlens.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     if !icon.exists() {
-        println!("cargo:warning=assets/hoptrace.ico not found; building without an icon");
+        println!("cargo:warning=assets/ttlens.ico not found; building without an icon");
         return;
     }
 
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon(&icon.to_string_lossy());
-    resource.set("ProductName", "hoptrace");
-    resource.set("FileDescription", "hoptrace - network path diagnostics");
-    resource.set("OriginalFilename", "hoptrace-gui.exe");
+    resource.set("ProductName", "ttlens");
+    resource.set("FileDescription", "ttlens - network path diagnostics");
+    resource.set("OriginalFilename", "ttlens-gui.exe");
     if let Err(error) = resource.compile() {
         println!("cargo:warning=could not embed the icon: {error}");
     }

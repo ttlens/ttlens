@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
-use hoptrace_core::{
+use ttlens_core::{
     resolve_host, AnyProber, Backend, IpFamily, Resolver, Session, SessionConfig, Snapshot,
 };
 
@@ -16,12 +16,12 @@ use output::Target;
 
 /// Traceroute and ping in one tool.
 ///
-/// On a terminal hoptrace shows a live view until you press Ctrl+C. With --report, --json or
+/// On a terminal ttlens shows a live view until you press Ctrl+C. With --report, --json or
 /// --csv, or when output is piped, it runs a fixed number of cycles and prints the result.
 ///
 /// Exit codes: 0 destination reached, 1 destination not reached, 2 usage or runtime error.
 #[derive(Parser, Debug)]
-#[command(name = "hoptrace", version)]
+#[command(name = "ttlens", version)]
 struct Args {
     /// Host name or IP address to trace
     host: String,
@@ -134,7 +134,7 @@ async fn print_result(
     match format {
         Format::Table => {
             println!(
-                "hoptrace to {} ({}), {} cycles",
+                "ttlens to {} ({}), {} cycles",
                 target.host, target.address, snapshot.cycles_done
             );
             print!("{}", output::render_table(snapshot, &names));
@@ -165,7 +165,7 @@ async fn run_live(
             }
             let names = |ip| resolver.name(ip);
             let frame = format!(
-                "hoptrace to {} ({})   cycles: {}   Ctrl+C to quit\n\n{}",
+                "ttlens to {} ({})   cycles: {}   Ctrl+C to quit\n\n{}",
                 target.host,
                 target.address,
                 snapshot.cycles_done,
@@ -249,7 +249,7 @@ async fn main() -> ExitCode {
     match run(Args::parse()).await {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("hoptrace: {message}");
+            eprintln!("ttlens: {message}");
             ExitCode::from(2)
         }
     }

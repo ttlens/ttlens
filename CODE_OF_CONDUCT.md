@@ -3,7 +3,7 @@
 This code of conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1, which is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Our pledge
-We want participation in hoptrace to be a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, religion, or sexual identity and orientation.
+We want participation in ttlens to be a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, religion, or sexual identity and orientation.
 
 ## Our standards
 Behavior that contributes to a positive environment:

@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use eframe::egui::{self, Color32, RichText};
-use hoptrace_core::{Hop, Resolver};
 use tokio::runtime::Handle;
+use ttlens_core::{Hop, Resolver};
 
 use crate::trace::{Options, Phase, Trace};
 

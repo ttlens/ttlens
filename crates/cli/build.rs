@@ -1,4 +1,4 @@
-//! Embeds the application icon and version information in `hoptrace.exe` on Windows.
+//! Embeds the application icon and version information in `ttlens.exe` on Windows.
 
 use std::path::Path;
 
@@ -11,22 +11,22 @@ fn main() {
 
     // The icon lives in the repository's top-level `assets` folder. A crate packaged for
     // crates.io does not contain it, so build without an icon rather than fail there.
-    let icon = Path::new("../../assets/hoptrace.ico");
+    let icon = Path::new("../../assets/ttlens.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     if !icon.exists() {
-        println!("cargo:warning=assets/hoptrace.ico not found; building without an icon");
+        println!("cargo:warning=assets/ttlens.ico not found; building without an icon");
         return;
     }
 
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon(&icon.to_string_lossy());
     // Product name, description and version are taken from Cargo.toml; set the rest here.
-    resource.set("ProductName", "hoptrace");
+    resource.set("ProductName", "ttlens");
     resource.set(
         "FileDescription",
-        "hoptrace - traceroute and ping in one view",
+        "ttlens - traceroute and ping in one view",
     );
-    resource.set("OriginalFilename", "hoptrace.exe");
+    resource.set("OriginalFilename", "ttlens.exe");
     if let Err(error) = resource.compile() {
         // A missing resource compiler should not make the whole build fail.
         println!("cargo:warning=could not embed the icon: {error}");

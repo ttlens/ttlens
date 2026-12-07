@@ -1075,38 +1075,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
-name = "hoptrace-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "hoptrace-core",
- "serde_json",
- "tokio",
- "windows",
- "winresource",
-]
-
-[[package]]
-name = "hoptrace-core"
-version = "0.1.0"
-dependencies = [
- "dns-lookup",
- "socket2",
- "tokio",
- "windows",
-]
-
-[[package]]
-name = "hoptrace-gui"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "hoptrace-core",
- "tokio",
- "winresource",
-]
-
-[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2696,6 +2664,38 @@ dependencies = [
  "memchr",
  "nom",
  "petgraph",
+]
+
+[[package]]
+name = "ttlens-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde_json",
+ "tokio",
+ "ttlens-core",
+ "windows",
+ "winresource",
+]
+
+[[package]]
+name = "ttlens-core"
+version = "0.1.0"
+dependencies = [
+ "dns-lookup",
+ "socket2",
+ "tokio",
+ "windows",
+]
+
+[[package]]
+name = "ttlens-gui"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "tokio",
+ "ttlens-core",
+ "winresource",
 ]
 
 [[package]]

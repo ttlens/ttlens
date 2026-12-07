@@ -16,7 +16,7 @@ fn main() -> eframe::Result {
     let handle = runtime.handle().clone();
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Hoptrace")
+        .with_title("TTLens")
         .with_inner_size([980.0, 720.0])
         .with_min_inner_size([760.0, 480.0]);
     if let Ok(icon) =
@@ -26,7 +26,7 @@ fn main() -> eframe::Result {
     }
 
     eframe::run_native(
-        "Hoptrace",
+        "TTLens",
         eframe::NativeOptions {
             viewport,
             ..Default::default()

@@ -1,6 +1,6 @@
 [package]
-name = "hoptrace-core"
-description = "Probing, per-hop statistics and session engine for hoptrace"
+name = "ttlens-core"
+description = "Probing, per-hop statistics and session engine for ttlens"
 version.workspace = true
 license.workspace = true
 repository.workspace = true

@@ -1,4 +1,4 @@
-# hoptrace: design and roadmap
+# ttlens: design and roadmap
 
 Clean-room Rust tool in the spirit of mtr: traceroute + ping in one live per-hop view. MIT licensed.
 v1 scope: core library + CLI. GUI is out of scope until v1 ships. Windows first, then Linux; macOS opportunistic.
@@ -9,10 +9,10 @@ v1 scope: core library + CLI. GUI is out of scope until v1 ships. Windows first,
 
 ## Workspace layout
 ```
-hoptrace/
+ttlens/
   crates/
-    core/   hoptrace-core (lib): probing, stats, resolver, session engine
-    cli/    hoptrace-cli (bin `hoptrace`): args, live table, report output
+    core/   ttlens-core (lib): probing, stats, resolver, session engine
+    cli/    ttlens-cli (bin `ttlens`): args, live table, report output
 ```
 
 ## Core design
@@ -28,7 +28,7 @@ hoptrace/
 - IPv4 and IPv6 from the start.
 
 ## CLI (v1)
-`hoptrace <host> [-c count] [-i interval] [-s size] [-m max-hops] [-n no-dns] [-4|-6] [--backend icmp|raw]`
+`ttlens <host> [-c count] [-i interval] [-s size] [-m max-hops] [-n no-dns] [-4|-6] [--backend icmp|raw]`
 - Modes: live table, `--report` (run N cycles, print), `--json`, `--csv`.
 - Exit codes: 0 destination reached, 1 not reached, 2 usage / permission error.
 
@@ -42,7 +42,7 @@ Status: **M0 to M3 are implemented; M4 is prepared except for the release itself
 | M1 Windows ICMP + report CLI | done | Verified on loopback and a real multi-hop path. |
 | M2 Live view, DNS, IPv6, JSON/CSV | done | Live view verified on a real console; IPv6 verified on loopback only. |
 | M3 Raw sockets + Linux | done, with a caveat | Packet code is unit-tested. The Linux binary compiles and lints but was **never run** on Linux. On Windows the raw backend does not receive router TTL-exceeded messages (see below). |
-| M4 Polish and 1.0 | prepared | Static CRT and x86 build verified, release workflow written but **never run**, CHANGELOG and README done, `cargo publish --dry-run` passes for `hoptrace-core`. Not done: version bump, tag, publish. |
+| M4 Polish and 1.0 | prepared | Static CRT and x86 build verified, release workflow written but **never run**, CHANGELOG and README done, `cargo publish --dry-run` passes for `ttlens-core`. Not done: version bump, tag, publish. |
 
 Implementation notes:
 - `IcmpApiProber` calls the blocking `IcmpSendEcho` (IPv4) and `Icmp6SendEcho2` (IPv6, synchronous when no event is given) inside `tokio::task::spawn_blocking`, one handle per probe (stateless, safe to run concurrently), rather than the async variants. RTT has millisecond resolution because the API reports whole milliseconds.
@@ -61,7 +61,7 @@ On the development machine (Windows 11, not elevated, Windows Firewall enabled) 
 **Risks:** async-fn-in-trait is not object-safe; if dyn dispatch is needed, use generics or an enum of backends.
 
 ### M1: Windows ICMP backend + report CLI
-**Goal:** first real, usable trace on Windows IPv4: `hoptrace example.com --report -c 10`.
+**Goal:** first real, usable trace on Windows IPv4: `ttlens example.com --report -c 10`.
 **Deliverables:** `IcmpApiProber` (`IcmpSendEcho2`, no admin), `Session` engine (per-hop tasks, stop past destination, cancellation), plain-text `--report` output, argument parsing, exit codes, host resolution (forward DNS).
 **Done when:** a 10-cycle report against a known host shows correct hop count, loss and RTT stats; session tests pass against `MockProber` incl. destination-reached and all-timeout cases; Ctrl+C exits cleanly.
 **Risks:** Win32 API may drop some TTL-expired replies (false loss); `unsafe` FFI must be wrapped behind a safe API with `// SAFETY:` notes.
@@ -80,7 +80,7 @@ On the development machine (Windows 11, not elevated, Windows Firewall enabled) 
 
 ### M4: Polish and v1.0
 **Goal:** a shippable, documented release.
-**Deliverables:** static CRT single `hoptrace.exe` (x64, x86 if cheap), release workflow with checksums, README with usage/troubleshooting, man-style `--help`, CHANGELOG, `cargo publish` dry run, issue templates, version 1.0.0 tag.
+**Deliverables:** static CRT single `ttlens.exe` (x64, x86 if cheap), release workflow with checksums, README with usage/troubleshooting, man-style `--help`, CHANGELOG, `cargo publish` dry run, issue templates, version 1.0.0 tag.
 **Done when:** a clean machine can download the exe and trace without installs; CI release artifacts reproducible; docs match behaviour.
 **Risks:** AV false positives on unsigned binaries; x86 FFI differences.
 
@@ -95,11 +95,11 @@ GUI (egui), saved history/options, HTML export, per-hop details view, TCP/UDP pr
 
 ## Open questions
 - ~~License~~: MIT (decided).
-- ~~Name~~: hoptrace (decided).
+- ~~Name~~: ttlens (decided).
 - Minimum Windows version for the ICMP API behaviour we rely on (only Windows 11 was tested).
 - Why the Windows raw backend misses TTL-exceeded messages, and whether elevation or a firewall rule fixes it.
 - ~~Live view library~~: plain ANSI redraw (decided; revisit if resizing or width handling needs more).
-- **Name clash on crates.io:** a crate named `hoptrace` (an "mtr-style path traces over an unprivileged ICMP socket" tool by another owner, v0.1.0) already exists, so the CLI cannot be published under that name. `hoptrace-core` and `hoptrace-cli` are free. Decide: publish only the `-core`/`-cli` names, rename the project, or skip crates.io and distribute binaries only.
+- **Name clash on crates.io:** a crate named `ttlens` (an "mtr-style path traces over an unprivileged ICMP socket" tool by another owner, v0.1.0) already exists, so the CLI cannot be published under that name. `ttlens-core` and `ttlens-cli` are free. Decide: publish only the `-core`/`-cli` names, rename the project, or skip crates.io and distribute binaries only.
 - Linux: run the binary against a live network (raw sockets need `CAP_NET_RAW`) before calling Linux supported.
 - Release: run the release workflow once on a throwaway tag in a fork or after bumping to `0.2.0-rc.1`, since it has never been executed.
-- Release steps still manual: bump the version in `Cargo.toml`, move the CHANGELOG `Unreleased` section under the version and date, tag `vX.Y.Z`, review and publish the draft release, then `cargo publish -p hoptrace-core` followed by `-p hoptrace-cli`.
+- Release steps still manual: bump the version in `Cargo.toml`, move the CHANGELOG `Unreleased` section under the version and date, tag `vX.Y.Z`, review and publish the draft release, then `cargo publish -p ttlens-core` followed by `-p ttlens-cli`.
