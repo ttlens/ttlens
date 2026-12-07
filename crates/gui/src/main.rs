@@ -4,6 +4,7 @@
 mod app;
 mod chart;
 mod history;
+mod runs;
 mod settings;
 mod table;
 mod theme;
@@ -44,11 +45,16 @@ fn main() -> eframe::Result {
                 .and_then(|storage| eframe::get_value::<settings::Settings>(storage, settings::KEY))
                 .unwrap_or_default()
                 .sanitized();
+            let runs = cc
+                .storage
+                .and_then(|storage| eframe::get_value::<runs::RunLog>(storage, runs::KEY))
+                .unwrap_or_default();
             Ok(Box::new(app::TtlensApp::new(
                 handle,
                 &cc.egui_ctx,
                 icon.as_deref(),
                 saved,
+                runs,
             )))
         }),
     )

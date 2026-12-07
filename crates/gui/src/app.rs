@@ -10,6 +10,7 @@ use ttlens_core::{Resolver, Snapshot};
 
 use crate::chart::{self, LineStyle, Series};
 use crate::history::History;
+use crate::runs::{self, Run, RunLog};
 use crate::settings::{self, BackendChoice, Settings, ThemeChoice};
 use crate::table;
 use crate::theme::Palette;
@@ -57,6 +58,10 @@ pub struct TtlensApp {
     logo: Option<egui::TextureHandle>,
     /// Defaults from the Settings page; saved on exit.
     settings: Settings,
+    /// Finished traces, shown on the History page and saved on exit.
+    runs: RunLog,
+    /// Whether the current trace is already in `runs`.
+    run_logged: bool,
 }
 
 impl TtlensApp {
@@ -65,6 +70,7 @@ impl TtlensApp {
         ctx: &egui::Context,
         icon: Option<&egui::IconData>,
         settings: Settings,
+        runs: RunLog,
     ) -> Self {
         let logo = icon.map(|icon| {
             let size = [icon.width as usize, icon.height as usize];
@@ -85,16 +91,37 @@ impl TtlensApp {
             history: History::default(),
             logo,
             settings,
+            runs,
+            run_logged: true,
+        }
+    }
+
+    /// A summary of the current trace, once it has probed at least one hop.
+    fn current_run(&self) -> Option<Run> {
+        let trace = self.trace.as_ref()?;
+        Run::from_trace(trace, &trace.snapshot()?, runs::now())
+    }
+
+    /// Add the current trace to the History page, once.
+    fn log_run(&mut self) {
+        if self.run_logged {
+            return;
+        }
+        if let Some(run) = self.current_run() {
+            self.runs.push(run);
+            self.run_logged = true;
         }
     }
 
     fn start(&mut self) {
         match self.options.validate() {
             Ok(()) => {
+                self.log_run();
                 self.message = None;
                 self.history.clear();
                 self.selected = None;
                 self.trace = Some(Trace::start(&self.runtime, &self.options));
+                self.run_logged = false;
             }
             Err(message) => self.message = Some(message),
         }
@@ -107,6 +134,7 @@ impl TtlensApp {
     }
 
     fn clear(&mut self) {
+        self.log_run();
         self.stop();
         self.trace = None;
         self.history.clear();
@@ -607,11 +635,135 @@ impl TtlensApp {
             }
         }
     }
+
+    fn history_page(&mut self, ui: &mut egui::Ui, p: &Palette) {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new("History").size(20.0).strong());
+                ui.label(RichText::new("Recent traces, newest first.").color(p.text_weak));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                let clear = egui::Button::new("Clear history").min_size(Vec2::new(0.0, 32.0));
+                if ui.add_enabled(!self.runs.is_empty(), clear).clicked() {
+                    self.runs.clear();
+                }
+            });
+        });
+        ui.add_space(GAP);
+
+        let mut again = None;
+        let now = runs::now();
+        card(ui, p, 16, 12, |ui| {
+            if self.runs.is_empty() {
+                ui.label(
+                    RichText::new("No traces yet. Finished traces appear here.").color(p.text_weak),
+                );
+                return;
+            }
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for (index, run) in self.runs.runs().iter().enumerate() {
+                    if index > 0 {
+                        ui.separator();
+                    }
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&run.host).strong());
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} - {} hops - {}",
+                                    if run.address.is_empty() {
+                                        "-"
+                                    } else {
+                                        &run.address
+                                    },
+                                    run.hops,
+                                    runs::ago(now.saturating_sub(run.started)),
+                                ))
+                                .size(12.0)
+                                .color(p.text_weak),
+                            );
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Trace again").clicked() {
+                                again = Some(run.host.clone());
+                            }
+                            let loss = run.loss_percent;
+                            let summary = format!(
+                                "loss {}   avg {}   {} cycles",
+                                loss.map_or_else(|| "-".to_string(), |l| format!("{l:.1}%")),
+                                run.avg_ms
+                                    .map_or_else(|| "-".to_string(), |ms| format!("{ms:.1} ms")),
+                                run.cycles,
+                            );
+                            ui.label(
+                                RichText::new(summary)
+                                    .size(12.5)
+                                    .monospace()
+                                    .color(loss.map_or(p.text, |l| p.loss(l))),
+                            );
+                        });
+                    });
+                }
+            });
+        });
+
+        if let Some(host) = again {
+            self.stop();
+            self.options.host = host;
+            self.page = Page::Trace;
+            self.start();
+        }
+    }
+
+    fn about_page(&self, ui: &mut egui::Ui, p: &Palette) {
+        ui.label(RichText::new("About").size(20.0).strong());
+        ui.add_space(GAP);
+        card(ui, p, 20, 16, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(logo) = &self.logo {
+                    ui.add(egui::Image::new((logo.id(), Vec2::splat(56.0))));
+                }
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("TTLens").size(22.0).strong());
+                    ui.label(
+                        RichText::new("Traceroute and ping in one live view.").color(p.text_weak),
+                    );
+                });
+            });
+            ui.add_space(GAP);
+            egui::Grid::new("about")
+                .num_columns(2)
+                .spacing([24.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Version").color(p.text_weak));
+                    ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace());
+                    ui.end_row();
+                    ui.label(RichText::new("License").color(p.text_weak));
+                    ui.label("MIT");
+                    ui.end_row();
+                    ui.label(RichText::new("Project").color(p.text_weak));
+                    ui.hyperlink("https://github.com/ttlens/ttlens");
+                    ui.end_row();
+                });
+            ui.add_space(GAP);
+            ui.label(
+                "TTLens is WinMTR ported to Rust. It is a clean-room rewrite written from public \
+                 documentation and WinMTR's behaviour, and it contains no WinMTR source code. \
+                 WinMTR is licensed under GPL v2; TTLens is licensed separately under the MIT License.",
+            );
+        });
+    }
 }
 
 impl eframe::App for TtlensApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, settings::KEY, &self.settings);
+        // A trace still running at exit is saved as it stands, without marking it as logged.
+        let mut runs = self.runs.clone();
+        if !self.run_logged {
+            runs.push_some(self.current_run());
+        }
+        eframe::set_value(storage, runs::KEY, &runs);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -621,6 +773,11 @@ impl eframe::App for TtlensApp {
         let active = self.trace.as_ref().is_some_and(Trace::is_active);
         if active {
             ui.ctx().request_repaint_after(REPAINT_EVERY);
+        }
+
+        if !active {
+            // A trace that ended on its own (or was stopped) belongs on the History page.
+            self.log_run();
         }
 
         let snapshot = self.trace.as_ref().and_then(Trace::snapshot);
@@ -645,14 +802,9 @@ impl eframe::App for TtlensApp {
             )
             .show(ui, |ui| match self.page {
                 Page::Trace => self.trace_page(ui, &p, snapshot.as_ref(), active),
+                Page::History => self.history_page(ui, &p),
                 Page::Settings => self.settings_page(ui, &p, active),
-                other => {
-                    ui.label(RichText::new(other.label()).size(20.0).strong());
-                    ui.label(
-                        RichText::new("Not available yet. See the GUI milestone on GitHub.")
-                            .color(p.text_weak),
-                    );
-                }
+                Page::About => self.about_page(ui, &p),
             });
     }
 }
