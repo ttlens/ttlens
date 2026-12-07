@@ -56,7 +56,7 @@ struct Args {
     #[arg(short = '6')]
     ipv6: bool,
 
-    /// Probe method: auto, icmp (Windows API, no admin needed) or raw (needs admin/root)
+    /// Probe method: auto, icmp (Windows API, no admin needed) or raw (may need admin/root, see README)
     #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
     backend: BackendArg,
 

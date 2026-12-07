@@ -3,6 +3,10 @@ name = "hoptrace-core"
 description = "Probing, per-hop statistics and session engine for hoptrace"
 version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 edition.workspace = true
 rust-version.workspace = true
 
