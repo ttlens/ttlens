@@ -2,6 +2,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod chart;
+mod history;
+mod table;
+mod theme;
 mod trace;
 
 use std::sync::Arc;
@@ -17,12 +21,13 @@ fn main() -> eframe::Result {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("TTLens")
-        .with_inner_size([980.0, 720.0])
-        .with_min_inner_size([760.0, 480.0]);
-    if let Ok(icon) =
-        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon-512.png"))
-    {
-        viewport = viewport.with_icon(Arc::new(icon));
+        .with_inner_size([1180.0, 780.0])
+        .with_min_inner_size([980.0, 640.0]);
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon-512.png"))
+        .ok()
+        .map(Arc::new);
+    if let Some(icon) = &icon {
+        viewport = viewport.with_icon(Arc::clone(icon));
     }
 
     eframe::run_native(
@@ -31,6 +36,14 @@ fn main() -> eframe::Result {
             viewport,
             ..Default::default()
         },
-        Box::new(move |_cc| Ok(Box::new(app::HopTraceApp::new(handle)))),
+        Box::new(move |cc| {
+            theme::install(&cc.egui_ctx);
+            cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
+            Ok(Box::new(app::TtlensApp::new(
+                handle,
+                &cc.egui_ctx,
+                icon.as_deref(),
+            )))
+        }),
     )
 }

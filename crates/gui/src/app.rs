@@ -1,251 +1,668 @@
-//! The window: target and options, Start/Stop, and the live hop table.
+//! The window: sidebar, target and options, status cards, hop table, latency chart and details.
 
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{
+    self, Align, Color32, FontId, Layout, Margin, RichText, Sense, Stroke, TextStyle, Vec2,
+};
 use tokio::runtime::Handle;
-use ttlens_core::{Hop, Resolver};
+use ttlens_core::{Resolver, Snapshot};
 
+use crate::chart::{self, LineStyle, Series};
+use crate::history::History;
+use crate::table;
+use crate::theme::Palette;
 use crate::trace::{Options, Phase, Trace};
 
 /// How often the window redraws while a trace is running.
 const REPAINT_EVERY: Duration = Duration::from_millis(250);
+const SIDEBAR_WIDTH: f32 = 208.0;
+const DETAILS_WIDTH: f32 = 330.0;
+const CHART_HEIGHT: f32 = 190.0;
+const GAP: f32 = 12.0;
 
-pub struct HopTraceApp {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Trace,
+    History,
+    Settings,
+    About,
+}
+
+impl Page {
+    const ALL: [Page; 4] = [Page::Trace, Page::History, Page::Settings, Page::About];
+
+    fn label(self) -> &'static str {
+        match self {
+            Page::Trace => "Trace",
+            Page::History => "History",
+            Page::Settings => "Settings",
+            Page::About => "About",
+        }
+    }
+}
+
+pub struct TtlensApp {
     runtime: Handle,
     options: Options,
     trace: Option<Trace>,
     resolver: Resolver,
     /// A validation message for the user, shown under the controls.
     message: Option<String>,
+    page: Page,
+    /// The hop picked in the table; the destination when `None`.
+    selected: Option<usize>,
+    history: History,
+    logo: Option<egui::TextureHandle>,
+    theme: egui::ThemePreference,
 }
 
-impl HopTraceApp {
-    pub fn new(runtime: Handle) -> Self {
+impl TtlensApp {
+    pub fn new(runtime: Handle, ctx: &egui::Context, icon: Option<&egui::IconData>) -> Self {
+        let logo = icon.map(|icon| {
+            let size = [icon.width as usize, icon.height as usize];
+            let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
+            ctx.load_texture("logo", image, egui::TextureOptions::LINEAR)
+        });
         Self {
             runtime,
             options: Options::default(),
             trace: None,
             resolver: Resolver::system(),
             message: None,
+            page: Page::Trace,
+            selected: None,
+            history: History::default(),
+            logo,
+            theme: egui::ThemePreference::Dark,
         }
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui, active: bool) {
-        let (mut start, mut stop) = (false, false);
+    fn start(&mut self) {
+        match self.options.validate() {
+            Ok(()) => {
+                self.message = None;
+                self.history.clear();
+                self.selected = None;
+                self.trace = Some(Trace::start(&self.runtime, &self.options));
+            }
+            Err(message) => self.message = Some(message),
+        }
+    }
 
-        ui.label("Target (hostname / IP)");
+    fn stop(&self) {
+        if let Some(trace) = &self.trace {
+            trace.stop();
+        }
+    }
+
+    fn clear(&mut self) {
+        self.stop();
+        self.trace = None;
+        self.history.clear();
+        self.selected = None;
+        self.message = None;
+    }
+
+    /// Short status text and its colour, shown in the sidebar and the status card.
+    fn status(&self, p: &Palette) -> (&'static str, Color32) {
+        match self.trace.as_ref().map(Trace::phase) {
+            None => ("Ready", p.text_weak),
+            Some(Phase::Resolving) => ("Resolving", p.warn),
+            Some(Phase::Running) => ("Tracing", p.ok),
+            Some(Phase::Stopped) => ("Stopped", p.text_weak),
+            Some(Phase::Failed(_)) => ("Failed", p.bad),
+        }
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui, p: &Palette) {
         ui.horizontal(|ui| {
-            let edit = ui.add_enabled(
-                !active,
-                egui::TextEdit::singleline(&mut self.options.host)
-                    .hint_text("github.com")
-                    .desired_width(420.0),
-            );
-            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                start = !active;
+            if let Some(logo) = &self.logo {
+                ui.add(egui::Image::new((logo.id(), Vec2::splat(34.0))));
             }
-            if ui
-                .add_enabled(!active, egui::Button::new("Start"))
-                .clicked()
-            {
-                start = true;
-            }
-            if ui.add_enabled(active, egui::Button::new("Stop")).clicked() {
-                stop = true;
-            }
+            ui.vertical(|ui| {
+                ui.label(RichText::new("TTLens").size(17.0).strong());
+                ui.label(
+                    RichText::new("Path diagnostics")
+                        .size(12.0)
+                        .color(p.text_weak),
+                );
+            });
         });
+        ui.add_space(14.0);
+        for page in Page::ALL {
+            if nav_item(ui, p, page.label(), self.page == page).clicked() {
+                self.page = page;
+            }
+        }
 
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(!active, |ui| {
-                ui.label("Protocol");
-                egui::ComboBox::from_id_salt("protocol")
-                    .selected_text("ICMP")
-                    .show_ui(ui, |ui| {
-                        let _ = ui.selectable_label(true, "ICMP");
+        let (status, color) = self.status(p);
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            card(ui, p, 10, 8, |ui| {
+                ui.horizontal(|ui| {
+                    dot(ui, color);
+                    ui.label(RichText::new(status).size(12.0).color(p.text_weak));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                                .size(12.0)
+                                .monospace()
+                                .color(p.text_weak),
+                        );
                     });
-                ui.label("Max hops");
-                ui.add(egui::DragValue::new(&mut self.options.max_hops).range(1..=255));
-                ui.label("Interval");
-                ui.add(
-                    egui::DragValue::new(&mut self.options.interval_secs)
-                        .range(0.2..=60.0)
-                        .speed(0.1)
-                        .suffix(" s"),
+                });
+            });
+        });
+    }
+
+    fn header(&mut self, ui: &mut egui::Ui, p: &Palette) {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Network Trace").size(20.0).strong());
+                ui.label(
+                    RichText::new("Latency and packet loss along the path to a destination.")
+                        .color(p.text_weak),
                 );
-                ui.label("Packet size");
-                ui.add(
-                    egui::DragValue::new(&mut self.options.packet_size)
-                        .range(0..=1400)
-                        .suffix(" bytes"),
+            });
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                // Right-to-left, so "Dark" is added first and appears on the right.
+                for (preference, label) in [
+                    (egui::ThemePreference::Dark, "Dark"),
+                    (egui::ThemePreference::Light, "Light"),
+                ] {
+                    if ui
+                        .selectable_label(self.theme == preference, label)
+                        .clicked()
+                    {
+                        self.theme = preference;
+                        ui.ctx().set_theme(preference);
+                    }
+                }
+            });
+        });
+    }
+
+    fn controls(&mut self, ui: &mut egui::Ui, p: &Palette, active: bool) {
+        let (mut start, mut stop, mut restart) = (false, false, false);
+        let can_restart = self.trace.is_some();
+        ui.horizontal_wrapped(|ui| {
+            field(ui, p, "Target (hostname / IP)", |ui| {
+                let edit = ui.add_enabled(
+                    !active,
+                    egui::TextEdit::singleline(&mut self.options.host)
+                        .hint_text("github.com")
+                        .font(TextStyle::Monospace)
+                        .margin(Margin::symmetric(8, 7))
+                        .desired_width(240.0),
                 );
-                ui.checkbox(&mut self.options.ipv6_only, "IPv6");
+                if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    start = !active;
+                }
+            });
+            field(ui, p, " ", |ui| {
+                let label = RichText::new("Start").color(p.on_primary).strong();
+                let button = egui::Button::new(label)
+                    .fill(p.primary)
+                    .min_size(Vec2::new(76.0, 34.0));
+                start |= ui.add_enabled(!active, button).clicked();
+            });
+            field(ui, p, " ", |ui| {
+                let button = egui::Button::new("Stop").min_size(Vec2::new(64.0, 34.0));
+                stop = ui.add_enabled(active, button).clicked();
+            });
+            field(ui, p, " ", |ui| {
+                let button = egui::Button::new("Restart").min_size(Vec2::new(76.0, 34.0));
+                restart = ui.add_enabled(can_restart, button).clicked();
+            });
+            ui.add_space(8.0);
+            ui.add_enabled_ui(!active, |ui| {
+                field(ui, p, "Protocol", |ui| {
+                    egui::ComboBox::from_id_salt("protocol")
+                        .selected_text("ICMP")
+                        .width(80.0)
+                        .show_ui(ui, |ui| {
+                            let _ = ui.selectable_label(true, "ICMP");
+                        });
+                });
+                field(ui, p, "Max hops", |ui| {
+                    ui.add(egui::DragValue::new(&mut self.options.max_hops).range(1..=255));
+                });
+                field(ui, p, "Interval", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.options.interval_secs)
+                            .range(0.2..=60.0)
+                            .speed(0.1)
+                            .suffix(" s"),
+                    );
+                });
+                field(ui, p, "Packet size", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.options.packet_size)
+                            .range(0..=1400)
+                            .suffix(" bytes"),
+                    );
+                });
+                field(ui, p, " ", |ui| {
+                    ui.checkbox(&mut self.options.ipv6_only, "IPv6");
+                });
             });
             // Name resolution only changes what is shown, so it can change during a trace.
-            ui.checkbox(&mut self.options.resolve_dns, "Resolve DNS");
+            field(ui, p, " ", |ui| {
+                ui.checkbox(&mut self.options.resolve_dns, "Resolve DNS");
+            });
         });
 
         if stop {
-            if let Some(trace) = &self.trace {
-                trace.stop();
-            }
+            self.stop();
         }
-        if start {
-            match self.options.validate() {
-                Ok(()) => {
-                    self.message = None;
-                    self.trace = Some(Trace::start(&self.runtime, &self.options));
-                }
-                Err(message) => self.message = Some(message),
-            }
+        if start || restart {
+            self.stop();
+            self.start();
         }
-    }
-
-    fn status(&self, ui: &mut egui::Ui) {
-        let error = ui.visuals().error_fg_color;
         if let Some(message) = &self.message {
-            ui.colored_label(error, message);
+            ui.colored_label(p.bad, message);
         }
-        let Some(trace) = &self.trace else {
-            ui.label("Ready");
-            return;
-        };
-        let target = trace.target().map_or(String::new(), |a| format!(" ({a})"));
-        match trace.phase() {
-            Phase::Resolving => ui.label(format!("Resolving {}...", trace.host())),
-            Phase::Running => {
-                ui.label(RichText::new(format!("Tracing {}{target}", trace.host())).strong())
-            }
-            Phase::Stopped => ui.label(format!("Stopped: {}{target}", trace.host())),
-            Phase::Failed(message) => ui.colored_label(error, format!("Failed: {message}")),
-        };
-        if let Some(snapshot) = trace.snapshot() {
-            ui.label(format!(
-                "Elapsed: {}   Cycles: {}",
-                clock(trace.elapsed()),
-                snapshot.cycles_done
-            ));
+        if let Some(Phase::Failed(message)) = self.trace.as_ref().map(Trace::phase) {
+            ui.colored_label(p.bad, format!("Failed: {message}"));
         }
     }
 
-    fn table(&self, ui: &mut egui::Ui) {
-        let Some(snapshot) = self.trace.as_ref().and_then(Trace::snapshot) else {
-            return;
-        };
-        if self.options.resolve_dns {
-            for address in snapshot.hops.iter().flat_map(|h| h.addrs.iter()) {
-                // Detach the lookup: the cache is filled in the background.
-                drop(self.resolver.request(*address));
+    fn kpis(&self, ui: &mut egui::Ui, p: &Palette, snapshot: Option<&Snapshot>) {
+        let destination = snapshot.and_then(|s| s.hops.get(s.visible_len().checked_sub(1)?));
+        let (status, status_color) = self.status(p);
+        let target = self
+            .trace
+            .as_ref()
+            .and_then(Trace::target)
+            .map_or_else(|| "-".to_string(), |a| a.to_string());
+        let loss = destination.map(|h| h.stats.loss_percent());
+        let elapsed = self.trace.as_ref().map(|t| {
+            let cycles = snapshot.map_or(0, |s| s.cycles_done);
+            format!("{} / {cycles}", clock(t.elapsed()))
+        });
+
+        ui.columns(5, |columns| {
+            kpi(&mut columns[0], p, "Status", status, status_color);
+            kpi(&mut columns[1], p, "Target", &target, p.text);
+            kpi(
+                &mut columns[2],
+                p,
+                "Packet loss",
+                &loss.map_or_else(|| "-".to_string(), |l| format!("{l:.1}%")),
+                loss.map_or(p.text, |l| p.loss(l)),
+            );
+            kpi(
+                &mut columns[3],
+                p,
+                "Avg latency",
+                &table::millis(destination.and_then(|h| h.stats.avg())),
+                p.text,
+            );
+            kpi(
+                &mut columns[4],
+                p,
+                "Elapsed / cycles",
+                elapsed.as_deref().unwrap_or("-"),
+                p.text,
+            );
+        });
+    }
+
+    fn hop_table(&mut self, ui: &mut egui::Ui, p: &Palette, rows: &[[String; 11]], losses: &[f64]) {
+        let destination = rows.len().checked_sub(1);
+        let host = self.trace.as_ref().map_or("", Trace::host).to_owned();
+        // Leave room for the card heading, the chart row and the footer below the table.
+        let height = (ui.available_height() - (CHART_HEIGHT + 36.0 + 3.0 * GAP) - 30.0).max(110.0);
+        card(ui, p, 14, 10, |ui| {
+            ui.horizontal(|ui| {
+                let title = if host.is_empty() {
+                    "Path".to_string()
+                } else {
+                    format!("Path to {host}")
+                };
+                ui.label(RichText::new(title).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("{} hops", rows.len()))
+                            .size(12.0)
+                            .monospace()
+                            .color(p.text_weak),
+                    );
+                });
+            });
+            ui.add_space(4.0);
+            if rows.is_empty() {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Enter a host name or address and press Start.")
+                        .color(p.text_weak),
+                );
+                ui.add_space(8.0);
+                return;
             }
-        }
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            egui::Grid::new("hops")
-                .striped(true)
-                .num_columns(10)
-                .spacing([14.0, 4.0])
+            egui::ScrollArea::vertical()
+                .max_height(height)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    for heading in [
-                        "#",
-                        "Host",
-                        "IP address",
-                        "Loss",
-                        "Sent",
-                        "Recv",
-                        "Last",
-                        "Avg",
-                        "Best",
-                        "Worst",
-                    ] {
-                        ui.strong(heading);
-                    }
-                    ui.end_row();
-                    for (index, hop) in snapshot
-                        .hops
-                        .iter()
-                        .take(snapshot.visible_len())
-                        .enumerate()
-                    {
-                        self.row(ui, index, hop);
+                    let selected = self.selected.or(destination);
+                    if let Some(index) = table::show(ui, p, rows, losses, selected, destination) {
+                        self.selected = Some(index);
                     }
                 });
         });
     }
 
-    fn row(&self, ui: &mut egui::Ui, index: usize, hop: &Hop) {
-        let stats = &hop.stats;
-        let first = hop.addrs.first().copied();
-        let name = first
-            .filter(|_| self.options.resolve_dns)
-            .and_then(|a| self.resolver.name(a));
-        let address = first.map_or_else(|| "-".to_string(), |a| a.to_string());
-        let more = hop.addrs.len().saturating_sub(1);
+    fn chart_and_details(
+        &self,
+        ui: &mut egui::Ui,
+        p: &Palette,
+        snapshot: Option<&Snapshot>,
+        rows: &[[String; 11]],
+    ) {
+        let visible = snapshot.map_or(0, Snapshot::visible_len);
+        let destination = visible.checked_sub(1);
+        let selected = self.selected.filter(|i| *i < visible).or(destination);
 
-        ui.label((index + 1).to_string());
-        ui.label(
-            name.unwrap_or_else(|| first.map_or_else(|| "???".to_string(), |a| a.to_string())),
-        );
-        ui.label(if more > 0 {
-            format!("{address} (+{more})")
-        } else {
-            address
-        });
-        let loss = stats.loss_percent();
-        ui.label(RichText::new(format!("{loss:.1}%")).color(loss_color(ui, loss)));
-        ui.label(stats.sent().to_string());
-        ui.label(stats.received().to_string());
-        for value in [stats.last(), stats.avg(), stats.best(), stats.worst()] {
-            ui.label(millis(value));
+        let mut series = Vec::new();
+        if let Some(d) = destination {
+            series.push(Series {
+                hop: d,
+                color: p.primary,
+                style: LineStyle::Solid,
+                label: "Destination".into(),
+            });
+            if let Some(s) = selected.filter(|s| *s != d) {
+                series.push(Series {
+                    hop: s,
+                    color: p.chart_hop,
+                    style: LineStyle::Dashed,
+                    label: format!("Hop {}", s + 1),
+                });
+            }
+            if d != 0 && selected != Some(0) {
+                series.push(Series {
+                    hop: 0,
+                    color: p.ok,
+                    style: LineStyle::Dotted,
+                    label: "Hop 1".into(),
+                });
+            }
         }
-        ui.end_row();
+
+        ui.horizontal_top(|ui| {
+            let total = ui.available_width();
+            let chart_width = (total - DETAILS_WIDTH - GAP).max(240.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(chart_width, CHART_HEIGHT),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    card(ui, p, 14, 10, |ui| {
+                        ui.set_height(CHART_HEIGHT - 22.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Latency over time").strong());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let mut reversed: Vec<&Series> = series.iter().collect();
+                                reversed.reverse();
+                                for line in reversed {
+                                    chart::legend(ui, p, std::slice::from_ref(line));
+                                }
+                            });
+                        });
+                        chart::show(ui, p, &self.history, &series);
+                    });
+                },
+            );
+            ui.allocate_ui_with_layout(
+                Vec2::new(DETAILS_WIDTH, CHART_HEIGHT),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    card(ui, p, 14, 10, |ui| {
+                        ui.set_height(CHART_HEIGHT - 22.0);
+                        ui.set_width(ui.available_width());
+                        match (selected, snapshot) {
+                            (Some(index), Some(snapshot)) => {
+                                let hop = &snapshot.hops[index];
+                                ui.label(
+                                    RichText::new(format!("Hop {} details", index + 1)).strong(),
+                                );
+                                ui.add_space(4.0);
+                                details(ui, p, &rows[index], hop.addrs.len());
+                            }
+                            _ => {
+                                ui.label(RichText::new("Hop details").strong());
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new("Select a hop in the table.").color(p.text_weak),
+                                );
+                            }
+                        }
+                    });
+                },
+            );
+        });
+    }
+
+    fn footer(&mut self, ui: &mut egui::Ui, rows: &[[String; 11]]) {
+        ui.horizontal(|ui| {
+            let button = egui::Button::new("Copy table").min_size(Vec2::new(0.0, 32.0));
+            if ui.add_enabled(!rows.is_empty(), button).clicked() {
+                ui.ctx().copy_text(table::as_text(rows));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let button = egui::Button::new("Clear").min_size(Vec2::new(0.0, 32.0));
+                if ui.add_enabled(self.trace.is_some(), button).clicked() {
+                    self.clear();
+                }
+            });
+        });
+    }
+
+    fn trace_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        p: &Palette,
+        snapshot: Option<&Snapshot>,
+        active: bool,
+    ) {
+        // One row per visible hop; lookups are requested here and filled in the background.
+        let mut rows = Vec::new();
+        let mut losses = Vec::new();
+        if let Some(snapshot) = snapshot {
+            for (index, hop) in snapshot
+                .hops
+                .iter()
+                .take(snapshot.visible_len())
+                .enumerate()
+            {
+                let name = hop
+                    .addrs
+                    .first()
+                    .filter(|_| self.options.resolve_dns)
+                    .and_then(|address| {
+                        drop(self.resolver.request(*address));
+                        self.resolver.name(*address)
+                    });
+                rows.push(table::cells(index, hop, name));
+                losses.push(hop.stats.loss_percent());
+            }
+        }
+
+        self.header(ui, p);
+        ui.add_space(GAP);
+        self.controls(ui, p, active);
+        ui.add_space(GAP);
+        self.kpis(ui, p, snapshot);
+        ui.add_space(GAP);
+        self.hop_table(ui, p, &rows, &losses);
+        ui.add_space(GAP);
+        self.chart_and_details(ui, p, snapshot, &rows);
+        ui.add_space(GAP);
+        self.footer(ui, &rows);
     }
 }
 
-impl eframe::App for HopTraceApp {
+impl eframe::App for TtlensApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Resolver lookups spawn tasks, which needs the runtime context.
         let _runtime = self.runtime.enter();
+        let p = Palette::of(ui.visuals().dark_mode);
         let active = self.trace.as_ref().is_some_and(Trace::is_active);
         if active {
             ui.ctx().request_repaint_after(REPAINT_EVERY);
         }
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading("Network Trace");
-            ui.label("Analyze network path, latency and packet loss to a destination.");
-            ui.add_space(8.0);
-            self.controls(ui, active);
-            ui.add_space(8.0);
-            self.status(ui);
-            ui.separator();
-            self.table(ui);
-        });
+        let snapshot = self.trace.as_ref().and_then(Trace::snapshot);
+        if let (Some(trace), Some(snapshot)) = (&self.trace, &snapshot) {
+            self.history.record(snapshot, trace.elapsed().as_secs_f64());
+        }
+
+        egui::Panel::left("navigation")
+            .exact_size(SIDEBAR_WIDTH)
+            .frame(
+                egui::Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(Margin::symmetric(12, 16)),
+            )
+            .show(ui, |ui| self.sidebar(ui, &p));
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(p.bg)
+                    .inner_margin(Margin::symmetric(20, 16)),
+            )
+            .show(ui, |ui| match self.page {
+                Page::Trace => self.trace_page(ui, &p, snapshot.as_ref(), active),
+                other => {
+                    ui.label(RichText::new(other.label()).size(20.0).strong());
+                    ui.label(
+                        RichText::new("Not available yet. See the GUI milestone on GitHub.")
+                            .color(p.text_weak),
+                    );
+                }
+            });
     }
 }
 
-/// `12.3 ms`, or `-` when there is no sample.
-fn millis(value: Option<Duration>) -> String {
-    value.map_or_else(
-        || "-".to_string(),
-        |d| format!("{:.1} ms", d.as_secs_f64() * 1000.0),
-    )
+/// A rounded box on the panel colour.
+fn card<R>(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    horizontal: i8,
+    vertical: i8,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::Frame::new()
+        .fill(p.panel)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(horizontal, vertical))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// A small caption above a control.
+fn field(ui: &mut egui::Ui, p: &Palette, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical(|ui| {
+        ui.label(RichText::new(label).size(12.0).color(p.text_weak));
+        add(ui);
+    });
+}
+
+/// One status card: caption and a large monospace value.
+fn kpi(ui: &mut egui::Ui, p: &Palette, caption: &str, value: &str, color: Color32) {
+    card(ui, p, 14, 10, |ui| {
+        ui.label(RichText::new(caption).size(12.0).color(p.text_weak));
+        // Truncate instead of wrapping, so a long address (IPv6) keeps the cards one line high;
+        // the full text shows on hover.
+        ui.add(
+            egui::Label::new(
+                RichText::new(value)
+                    .size(18.0)
+                    .monospace()
+                    .strong()
+                    .color(color),
+            )
+            .truncate(),
+        );
+    });
+}
+
+/// The key/value rows of the hop details card; `cells` is the table row of that hop.
+fn details(ui: &mut egui::Ui, p: &Palette, cells: &[String; 11], addresses: usize) {
+    let rows = [
+        ("Host", cells[1].clone()),
+        (
+            "Addresses",
+            if addresses == 0 {
+                "-".to_string()
+            } else {
+                cells[2].clone()
+            },
+        ),
+        ("Loss", cells[3].clone()),
+        ("Avg / StDev", format!("{} / {}", cells[7], cells[10])),
+        ("Best / Worst", format!("{} / {}", cells[8], cells[9])),
+    ];
+    egui::Grid::new("details")
+        .num_columns(2)
+        .spacing([14.0, 6.0])
+        .show(ui, |ui| {
+            for (key, value) in rows {
+                ui.label(RichText::new(key).color(p.text_weak));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(value).monospace());
+                });
+                ui.end_row();
+            }
+        });
+}
+
+/// A sidebar entry: full-width, highlighted when it is the current page, keyboard-focusable.
+fn nav_item(ui: &mut egui::Ui, p: &Palette, label: &str, current: bool) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let (fill, text) = if current {
+        (Some(p.selected), p.text)
+    } else if response.hovered() {
+        (Some(p.muted), p.text)
+    } else {
+        (None, p.text_weak)
+    };
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, 8, fill);
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            8,
+            Stroke::new(2.0, p.primary),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().text(
+        rect.left_center() + Vec2::new(12.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(14.0),
+        text,
+    );
+    response
+}
+
+fn dot(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 4.0, color);
 }
 
 /// `hh:mm:ss`.
 fn clock(elapsed: Duration) -> String {
     let secs = elapsed.as_secs();
     format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
-}
-
-/// Green when nothing is lost, then the theme's warning and error colours.
-fn loss_color(ui: &egui::Ui, loss_percent: f64) -> Color32 {
-    if loss_percent == 0.0 {
-        Color32::from_rgb(46, 160, 67)
-    } else if loss_percent < 5.0 {
-        ui.visuals().warn_fg_color
-    } else {
-        ui.visuals().error_fg_color
-    }
 }
 
 #[cfg(test)]
@@ -260,12 +677,5 @@ mod tests {
             clock(Duration::from_secs(3 * 3600 + 5 * 60 + 9)),
             "03:05:09"
         );
-    }
-
-    #[test]
-    fn millis_formats_one_decimal_or_dash() {
-        assert_eq!(millis(None), "-");
-        assert_eq!(millis(Some(Duration::from_micros(2_350))), "2.4 ms");
-        assert_eq!(millis(Some(Duration::from_millis(53))), "53.0 ms");
     }
 }
