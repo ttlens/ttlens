@@ -82,7 +82,9 @@ On Linux, give the binary the capability once instead of running as root: `sudo 
 | `crates/cli` | `hoptrace-cli`: the `hoptrace` binary |
 
 ## Origins
-hoptrace is an independent, clean-room implementation, inspired by Matt's Traceroute (`mtr`) and WinMTR but sharing no code with them.
+hoptrace is a Rust rewrite of [WinMTR](https://github.com/WinMTR/WinMTR-Official), the Windows traceroute/ping tool that itself follows Matt's Traceroute (`mtr`). It carries WinMTR's idea over to Rust and adds IPv6, Linux support, JSON/CSV output and a testable core library.
+
+It is a clean-room reimplementation: it was written from public documentation and the WinMTR user-facing behaviour, and it contains no WinMTR source code. WinMTR is licensed under GPL v2; hoptrace is licensed separately under the MIT License.
 
 ## License
 [MIT](LICENSE)
