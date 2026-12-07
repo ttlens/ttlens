@@ -12,6 +12,7 @@ rust-version.workspace = true
 
 [dependencies]
 dns-lookup = "4.0.2"
+serde_json = "1.0.157"
 socket2 = { version = "0.6.5", features = ["all"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "time"] }
 

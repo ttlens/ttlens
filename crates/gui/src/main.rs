@@ -3,12 +3,14 @@
 
 mod app;
 mod chart;
+mod export;
 mod history;
 mod runs;
 mod settings;
 mod table;
 mod theme;
 mod trace;
+mod update;
 
 use std::sync::Arc;
 

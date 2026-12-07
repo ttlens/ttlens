@@ -16,15 +16,19 @@ Hop  Host                                      Loss%   Snt    Last     Avg    Be
 ```
 
 ## Install
-Download the archive for your platform from the [releases page](https://github.com/ttlens/ttlens/releases) (Windows x64, Windows x86, Linux x64), check it against `SHA256SUMS`, and extract `ttlens` (or `ttlens.exe`). The Windows build has the C runtime built in, so nothing else needs installing.
+Download the archive for your platform from the [releases page](https://github.com/ttlens/ttlens/releases) (Windows x64, Windows x86, Linux x64), check it against `SHA256SUMS`, and extract it. The Windows archives hold two programs: `ttlens.exe` (command line) and `ttlens-gui.exe` (window). The Linux archive holds `ttlens` only. The Windows builds have the C runtime built in, so nothing else needs installing.
 
-Or build from source (Rust 1.85 or newer; on Windows also the Visual Studio Build Tools with the C++ workload):
+Or build from source (Rust 1.85 or newer for the command-line tool, 1.95 for the window; on Windows also the Visual Studio Build Tools with the C++ workload):
 
 ```
-cargo build --release
+cargo build --release -p ttlens-cli    # command line
+cargo build --release -p ttlens-gui    # window
 ```
 
-The binary is `target/release/ttlens`.
+The programs are `target/release/ttlens` and `target/release/ttlens-gui`.
+
+## Window
+`ttlens-gui` shows the same trace as the command line in a window: a live hop table, a latency chart, status cards and a details card for the selected hop (double-click a row for all its addresses and its round-trip history). **Export** saves the table as text, CSV, JSON or HTML to your Downloads folder, named after the host and the time (UTC); **Copy table** puts it on the clipboard. History lists recent traces, and Settings keeps your defaults and the theme (Auto, Light or Dark).
 
 ## Usage
 ```
@@ -57,6 +61,9 @@ Piping the output also selects report mode. When a hop answers from several addr
 ### JSON and CSV
 `--json` prints an object with `target`, `address`, `cycles`, `reached` and `hops`. Each hop has `hop`, `addresses` (`ip`, `name`), `loss_percent`, `sent`, `received`, `last_ms`, `avg_ms`, `best_ms`, `worst_ms` and `stddev_ms`; times are `null` when there is no sample. `--csv` has one row per hop with the same columns, and further addresses of a hop in `other_addresses`.
 
+## Update check
+The GUI can look for a newer release. It is off by default: turn it on under Settings, or press **Check now** on the About page. The check asks `github.com` for the address of the latest release page, which sends your IP address and the string `ttlens/<version>`, and nothing else. It never downloads or installs anything; if a newer version exists, the About page links to its release page. The CLI makes no network requests apart from the probes and DNS lookups.
+
 ## Backends
 | Backend | Platforms | Rights | Notes |
 |---|---|---|---|
@@ -80,10 +87,10 @@ On Linux, give the binary the capability once instead of running as root: `sudo 
 |---|---|
 | `crates/core` | `ttlens-core`: probing abstraction, statistics, session engine, resolver |
 | `crates/cli` | `ttlens-cli`: the `ttlens` binary |
-| `crates/gui` | `ttlens-gui`: the `ttlens-gui` window (work in progress) |
+| `crates/gui` | `ttlens-gui`: the `ttlens-gui` window |
 
 ## Origins
-TTLens is [WinMTR](https://github.com/WinMTR/WinMTR-Official) ported to Rust. WinMTR is the Windows traceroute/ping tool that itself follows Matt's Traceroute (`mtr`). TTLens brings the same idea to Rust and adds IPv6, Linux support, JSON/CSV output and a testable core library. It also has a graphical front end, `ttlens-gui`, which is still in development.
+TTLens is [WinMTR](https://github.com/WinMTR/WinMTR-Official) ported to Rust. WinMTR is the Windows traceroute/ping tool that itself follows Matt's Traceroute (`mtr`). TTLens brings the same idea to Rust and adds IPv6, Linux support, JSON/CSV output and a testable core library. It also has a graphical front end, `ttlens-gui`.
 
 "Ported" here means rewritten from scratch in a clean-room process: the code was written from public documentation and WinMTR's user-facing behaviour, and it contains no WinMTR source code. WinMTR is licensed under GPL v2; TTLens is licensed separately under the MIT License.
 

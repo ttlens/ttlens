@@ -46,8 +46,12 @@ jobs:
           key: ${{ matrix.target }}
       - name: Test
         run: cargo test --workspace --locked --target ${{ matrix.target }}
-      - name: Build
+      - name: Build command-line tool
         run: cargo build --release --locked --target ${{ matrix.target }} -p ttlens-cli
+      # The window is Windows-only for now: the Linux build has never been run.
+      - name: Build window
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked --target ${{ matrix.target }} -p ttlens-gui
       - name: Package
         env:
           TAG: ${{ github.ref_name }}
@@ -59,13 +63,16 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then exe=ttlens.exe; fi
           cp "target/${{ matrix.target }}/release/$exe" README.md LICENSE CHANGELOG.md "$dir/"
           if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "target/${{ matrix.target }}/release/ttlens-gui.exe" "$dir/"
+          fi
+          if [ "${{ runner.os }}" = "Windows" ]; then
             pwsh -Command "Compress-Archive -Path '$dir' -DestinationPath '$dir.zip'"
             echo "ASSET=$dir.zip" >> "$GITHUB_ENV"
           else
             tar czf "$dir.tar.gz" "$dir"
             echo "ASSET=$dir.tar.gz" >> "$GITHUB_ENV"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: ${{ env.ASSET }}
@@ -78,7 +85,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

@@ -1,4 +1,3 @@
-mod output;
 mod terminal;
 
 use std::io::IsTerminal;
@@ -12,7 +11,7 @@ use ttlens_core::{
     resolve_host, AnyProber, Backend, IpFamily, Resolver, Session, SessionConfig, Snapshot,
 };
 
-use output::Target;
+use ttlens_core::report::{self, Target};
 
 /// Traceroute and ping in one tool.
 ///
@@ -137,10 +136,10 @@ async fn print_result(
                 "ttlens to {} ({}), {} cycles",
                 target.host, target.address, snapshot.cycles_done
             );
-            print!("{}", output::render_table(snapshot, &names));
+            print!("{}", report::render_table(snapshot, &names));
         }
-        Format::Json => println!("{}", output::render_json(snapshot, target, &names)),
-        Format::Csv => print!("{}", output::render_csv(snapshot, &names)),
+        Format::Json => println!("{}", report::render_json(snapshot, target, &names)),
+        Format::Csv => print!("{}", report::render_csv(snapshot, &names)),
     }
 }
 
@@ -169,7 +168,7 @@ async fn run_live(
                 target.host,
                 target.address,
                 snapshot.cycles_done,
-                output::render_table(&snapshot, &names)
+                report::render_table(&snapshot, &names)
             );
             terminal::draw(&frame);
             if runner.is_finished() {

@@ -19,6 +19,8 @@ eframe = { version = "0.38.0", default-features = false, features = ["glow", "de
 ttlens-core = { version = "0.1.0", path = "../core" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
 serde = { version = "1.0.229", features = ["derive"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [build-dependencies]
 winresource = "0.1.34"

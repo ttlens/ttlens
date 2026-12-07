@@ -10,8 +10,11 @@ All notable changes to this project are documented here. The format follows
 - The project was renamed from hoptrace to TTLens. Crates are `ttlens-core`, `ttlens-cli` and `ttlens-gui`; the executables are `ttlens` and `ttlens-gui`.
 
 ### Added
-- `ttlens-gui`: graphical front end (egui) with a sidebar, dark and light themes, Start/Stop/Restart, status cards, a clickable hop table with StDev, a latency-over-time chart, hop details and Copy table. A Settings page stores defaults for interval, packet size, max hops, backend, DNS and theme (Auto, Light or Dark) between runs. A History page lists recent traces (kept between runs, with Trace again and Clear history) and an About page shows version, license and the WinMTR note. Export is not done yet.
+- `ttlens-gui`: graphical front end (egui) with a sidebar, dark and light themes, Start/Stop/Restart, status cards, a clickable hop table with StDev, a latency-over-time chart, hop details and Copy table. A Settings page stores defaults for interval, packet size, max hops, backend, DNS and theme (Auto, Light or Dark) between runs. A History page lists recent traces (kept between runs, with Trace again and Clear history) and an About page shows version, license and the WinMTR note. An opt-in update check (About page, and a Settings option that is off by default) tells you when a newer release exists; it downloads nothing. Export is not done yet.
 - Host resolution helpers `resolve_host` and `IpFamily` in `ttlens-core`, shared by the CLI and GUI.
+- `ttlens_core::report`: the text, JSON and CSV renderers moved here from the CLI so both front ends print the same thing, plus a new `render_html` that produces a self-contained page (inline CSS, no scripts, everything escaped).
+- GUI: **Export** saves the table as text, CSV, JSON or HTML to the Downloads folder (file name with host and UTC time; never overwrites). A double-click on a hop opens a window with all its addresses, its counters and its round-trip history; the details card lists up to three addresses.
+- The Windows release archives now include `ttlens-gui.exe` next to `ttlens.exe`.
 - `ttlens-core`: `Prober` trait, `HopStats` (loss, last/best/worst/average, standard deviation),
   `Session` engine (per-hop probe cycles, stops probing past the destination, cancellation, ECMP
   address tracking), cached reverse-DNS `Resolver`, and `MockProber` for tests.

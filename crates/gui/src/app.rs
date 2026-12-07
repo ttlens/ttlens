@@ -1,20 +1,24 @@
 //! The window: sidebar, target and options, status cards, hop table, latency chart and details.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use eframe::egui::{
     self, Align, Color32, FontId, Layout, Margin, RichText, Sense, Stroke, TextStyle, Vec2,
 };
 use tokio::runtime::Handle;
+use ttlens_core::report::Target;
 use ttlens_core::{Resolver, Snapshot};
 
 use crate::chart::{self, LineStyle, Series};
+use crate::export::{self, Format};
 use crate::history::History;
 use crate::runs::{self, Run, RunLog};
 use crate::settings::{self, BackendChoice, Settings, ThemeChoice};
 use crate::table;
 use crate::theme::Palette;
 use crate::trace::{Options, Phase, Trace};
+use crate::update::{Checker, Outcome, Status};
 
 /// How often the window redraws while a trace is running.
 const REPAINT_EVERY: Duration = Duration::from_millis(250);
@@ -62,6 +66,11 @@ pub struct TtlensApp {
     runs: RunLog,
     /// Whether the current trace is already in `runs`.
     run_logged: bool,
+    updates: Checker,
+    /// The hop whose details window is open (opened by double-clicking its row).
+    opened_hop: Option<usize>,
+    /// Result of the last export: the message and whether it is an error.
+    export_note: Option<(String, bool)>,
 }
 
 impl TtlensApp {
@@ -80,6 +89,10 @@ impl TtlensApp {
         ctx.set_theme(settings.theme.preference());
         let mut options = Options::default();
         settings.apply_to(&mut options);
+        let updates = Checker::default();
+        if settings.check_updates {
+            updates.start(&runtime);
+        }
         Self {
             runtime,
             options,
@@ -93,6 +106,9 @@ impl TtlensApp {
             settings,
             runs,
             run_logged: true,
+            updates,
+            opened_hop: None,
+            export_note: None,
         }
     }
 
@@ -120,6 +136,7 @@ impl TtlensApp {
                 self.message = None;
                 self.history.clear();
                 self.selected = None;
+                self.opened_hop = None;
                 self.trace = Some(Trace::start(&self.runtime, &self.options));
                 self.run_logged = false;
             }
@@ -139,6 +156,8 @@ impl TtlensApp {
         self.trace = None;
         self.history.clear();
         self.selected = None;
+        self.opened_hop = None;
+        self.export_note = None;
         self.message = None;
     }
 
@@ -385,8 +404,13 @@ impl TtlensApp {
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     let selected = self.selected.or(destination);
-                    if let Some(index) = table::show(ui, p, rows, losses, selected, destination) {
+                    let clicks = table::show(ui, p, rows, losses, selected, destination);
+                    if let Some(index) = clicks.clicked {
                         self.selected = Some(index);
+                    }
+                    if let Some(index) = clicks.opened {
+                        self.selected = Some(index);
+                        self.opened_hop = Some(index);
                     }
                 });
         });
@@ -466,7 +490,9 @@ impl TtlensApp {
                                     RichText::new(format!("Hop {} details", index + 1)).strong(),
                                 );
                                 ui.add_space(4.0);
-                                details(ui, p, &rows[index], hop.addrs.len());
+                                let names: Vec<Option<String>> =
+                                    hop.addrs.iter().map(|a| self.name_of(*a)).collect();
+                                details(ui, p, &rows[index], &hop.addrs, &names);
                             }
                             _ => {
                                 ui.label(RichText::new("Hop details").strong());
@@ -482,11 +508,65 @@ impl TtlensApp {
         });
     }
 
-    fn footer(&mut self, ui: &mut egui::Ui, rows: &[[String; 11]]) {
+    /// The name of an address when names are on and one is known.
+    fn name_of(&self, address: IpAddr) -> Option<String> {
+        self.options
+            .resolve_dns
+            .then(|| self.resolver.name(address))
+            .flatten()
+    }
+
+    /// Save the table in `format` to the Downloads folder and remember what happened.
+    fn export(&mut self, format: Format, snapshot: &Snapshot) {
+        let note = (|| {
+            let trace = self.trace.as_ref()?;
+            let address = trace.target()?;
+            let target = Target {
+                host: trace.host(),
+                address,
+            };
+            let content = format.render(snapshot, &target, &|ip| self.name_of(ip));
+            let result = export::target_dir()
+                .ok_or_else(|| "No home folder to save to.".to_string())
+                .and_then(|dir| {
+                    let name = export::file_name(trace.host(), format, runs::now());
+                    export::save(&dir, &name, &content)
+                        .map_err(|error| format!("Could not save the file: {error}"))
+                });
+            Some(match result {
+                Ok(path) => (format!("Saved to {}", path.display()), false),
+                Err(message) => (message, true),
+            })
+        })();
+        self.export_note = note;
+    }
+
+    fn footer(
+        &mut self,
+        ui: &mut egui::Ui,
+        p: &Palette,
+        snapshot: Option<&Snapshot>,
+        rows: &[[String; 11]],
+    ) {
+        let mut export = None;
         ui.horizontal(|ui| {
+            ui.add_enabled_ui(!rows.is_empty(), |ui| {
+                ui.menu_button("Export", |ui| {
+                    for format in Format::ALL {
+                        if ui.button(format!("Save as {}", format.label())).clicked() {
+                            export = Some(format);
+                            ui.close();
+                        }
+                    }
+                });
+            });
             let button = egui::Button::new("Copy table").min_size(Vec2::new(0.0, 32.0));
             if ui.add_enabled(!rows.is_empty(), button).clicked() {
                 ui.ctx().copy_text(table::as_text(rows));
+            }
+            if let Some((message, is_error)) = &self.export_note {
+                let color = if *is_error { p.bad } else { p.text_weak };
+                ui.add(egui::Label::new(RichText::new(message).size(12.0).color(color)).truncate());
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let button = egui::Button::new("Clear").min_size(Vec2::new(0.0, 32.0));
@@ -495,6 +575,80 @@ impl TtlensApp {
                 }
             });
         });
+        if let (Some(format), Some(snapshot)) = (export, snapshot) {
+            self.export(format, snapshot);
+        }
+    }
+
+    /// The details window of a double-clicked hop: every address, the counters and its
+    /// round-trip history.
+    fn hop_window(&mut self, ctx: &egui::Context, p: &Palette, snapshot: Option<&Snapshot>) {
+        let Some(index) = self.opened_hop else {
+            return;
+        };
+        let Some(snapshot) = snapshot.filter(|s| index < s.visible_len()) else {
+            self.opened_hop = None;
+            return;
+        };
+        let hop = &snapshot.hops[index];
+        let stats = &hop.stats;
+        let mut open = true;
+        egui::Window::new(format!("Hop {} details", index + 1))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.label(RichText::new("Addresses").strong());
+                if hop.addrs.is_empty() {
+                    ui.label(RichText::new("No reply yet.").color(p.text_weak));
+                }
+                for address in &hop.addrs {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(address.to_string()).monospace());
+                        if let Some(name) = self.name_of(*address) {
+                            ui.label(RichText::new(name).color(p.text_weak));
+                        }
+                    });
+                }
+                ui.add_space(GAP);
+                egui::Grid::new("hop-counters")
+                    .num_columns(4)
+                    .spacing([24.0, 6.0])
+                    .show(ui, |ui| {
+                        let loss = stats.loss_percent();
+                        let counters = [
+                            ("Sent", stats.sent().to_string(), p.text),
+                            ("Received", stats.received().to_string(), p.text),
+                            ("Loss", format!("{loss:.1}%"), p.loss(loss)),
+                            ("Last", table::millis(stats.last()), p.text),
+                            ("Average", table::millis(stats.avg()), p.text),
+                            ("Best", table::millis(stats.best()), p.text),
+                            ("Worst", table::millis(stats.worst()), p.text),
+                            ("StDev", table::millis(stats.stddev()), p.text),
+                        ];
+                        for (position, (name, value, color)) in counters.into_iter().enumerate() {
+                            ui.label(RichText::new(name).color(p.text_weak));
+                            ui.label(RichText::new(value).monospace().color(color));
+                            if position % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+                ui.add_space(GAP);
+                ui.label(RichText::new("Round-trip time").strong());
+                let series = [Series {
+                    hop: index,
+                    color: p.primary,
+                    style: LineStyle::Solid,
+                    label: format!("Hop {}", index + 1),
+                }];
+                ui.allocate_ui(Vec2::new(ui.available_width(), 150.0), |ui| {
+                    chart::show(ui, p, &self.history, &series);
+                });
+            });
+        if !open {
+            self.opened_hop = None;
+        }
     }
 
     fn trace_page(
@@ -537,7 +691,7 @@ impl TtlensApp {
         ui.add_space(GAP);
         self.chart_and_details(ui, p, snapshot, &rows);
         ui.add_space(GAP);
-        self.footer(ui, &rows);
+        self.footer(ui, p, snapshot, &rows);
     }
 
     fn settings_page(&mut self, ui: &mut egui::Ui, p: &Palette, active: bool) {
@@ -611,6 +765,21 @@ impl TtlensApp {
                     ui.selectable_value(&mut s.theme, choice, choice.label());
                 }
             });
+        });
+        ui.add_space(GAP);
+        card(ui, p, 16, 14, |ui| {
+            ui.label(RichText::new("Updates").strong());
+            ui.add_space(6.0);
+            ui.checkbox(&mut s.check_updates, "Check for updates when TTLens starts");
+            ui.label(
+                RichText::new(
+                    "Asks GitHub for the latest release. This sends your IP address and the \
+                     program name and version to github.com. Nothing is downloaded or \
+                     installed; the About page shows the result.",
+                )
+                .size(12.0)
+                .color(p.text_weak),
+            );
         });
         ui.add_space(GAP);
         ui.horizontal(|ui| {
@@ -715,6 +884,40 @@ impl TtlensApp {
         }
     }
 
+    /// The "Check now" button and the result of the last check.
+    fn update_status(&self, ui: &mut egui::Ui, p: &Palette) {
+        let status = self.updates.status();
+        ui.horizontal(|ui| {
+            let checking = status == Status::Checking;
+            if ui
+                .add_enabled(!checking, egui::Button::new("Check now"))
+                .clicked()
+            {
+                self.updates.start(&self.runtime);
+            }
+            match &status {
+                Status::Idle => {}
+                Status::Checking => {
+                    ui.label(RichText::new("Checking...").color(p.text_weak));
+                    ui.ctx().request_repaint_after(REPAINT_EVERY);
+                }
+                Status::Done(Outcome::UpToDate(version)) => {
+                    ui.label(RichText::new(format!("Up to date (v{version})")).color(p.ok));
+                }
+                Status::Done(Outcome::Available(release)) => {
+                    ui.label(
+                        RichText::new(format!("Version {} is available", release.version))
+                            .color(p.warn),
+                    );
+                    ui.hyperlink_to("Download", &release.url);
+                }
+                Status::Failed(message) => {
+                    ui.label(RichText::new(message).color(p.bad));
+                }
+            }
+        });
+    }
+
     fn about_page(&self, ui: &mut egui::Ui, p: &Palette) {
         ui.label(RichText::new("About").size(20.0).strong());
         ui.add_space(GAP);
@@ -743,6 +946,9 @@ impl TtlensApp {
                     ui.end_row();
                     ui.label(RichText::new("Project").color(p.text_weak));
                     ui.hyperlink("https://github.com/ttlens/ttlens");
+                    ui.end_row();
+                    ui.label(RichText::new("Updates").color(p.text_weak));
+                    self.update_status(ui, p);
                     ui.end_row();
                 });
             ui.add_space(GAP);
@@ -806,6 +1012,8 @@ impl eframe::App for TtlensApp {
                 Page::Settings => self.settings_page(ui, &p, active),
                 Page::About => self.about_page(ui, &p),
             });
+
+        self.hop_window(ui.ctx(), &p, snapshot.as_ref());
     }
 }
 
@@ -857,15 +1065,38 @@ fn kpi(ui: &mut egui::Ui, p: &Palette, caption: &str, value: &str, color: Color3
 }
 
 /// The key/value rows of the hop details card; `cells` is the table row of that hop.
-fn details(ui: &mut egui::Ui, p: &Palette, cells: &[String; 11], addresses: usize) {
+fn details(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    cells: &[String; 11],
+    addresses: &[IpAddr],
+    names: &[Option<String>],
+) {
+    /// Addresses listed in the card; the details window shows all of them.
+    const SHOWN: usize = 3;
+    let mut listed: Vec<String> = addresses
+        .iter()
+        .zip(names)
+        .take(SHOWN)
+        .map(|(address, name)| match name {
+            Some(name) => format!("{name} ({address})"),
+            None => address.to_string(),
+        })
+        .collect();
+    if addresses.len() > SHOWN {
+        listed.push(format!(
+            "+{} more (double-click the row)",
+            addresses.len() - SHOWN
+        ));
+    }
     let rows = [
         ("Host", cells[1].clone()),
         (
             "Addresses",
-            if addresses == 0 {
+            if listed.is_empty() {
                 "-".to_string()
             } else {
-                cells[2].clone()
+                listed.join("\n")
             },
         ),
         ("Loss", cells[3].clone()),
