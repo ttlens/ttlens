@@ -1,10 +1,25 @@
-//! Text rendering of a session snapshot.
+//! Rendering of a session snapshot: text table, JSON and CSV.
 
 use std::fmt::Write;
 use std::net::IpAddr;
 use std::time::Duration;
 
-use hoptrace_core::Snapshot;
+use hoptrace_core::{Hop, Snapshot};
+use serde_json::{json, Value};
+
+/// Resolves an address to a host name, if one is known.
+pub type Names<'a> = &'a dyn Fn(IpAddr) -> Option<String>;
+
+/// What the run was asked to trace.
+pub struct Target<'a> {
+    pub host: &'a str,
+    pub address: IpAddr,
+}
+
+/// Text shown for an address: its name if known, otherwise the address itself.
+fn label(ip: IpAddr, names: Names) -> String {
+    names(ip).unwrap_or_else(|| ip.to_string())
+}
 
 /// Milliseconds with one decimal, or `-` when there is no value.
 fn ms(d: Option<Duration>) -> String {
@@ -14,8 +29,8 @@ fn ms(d: Option<Duration>) -> String {
     )
 }
 
-/// An mtr-style table. `name_of` turns an address into the text shown for it.
-pub fn render_table(snap: &Snapshot, name_of: &dyn Fn(IpAddr) -> String) -> String {
+/// An mtr-style table.
+pub fn render_table(snap: &Snapshot, names: Names) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -27,7 +42,7 @@ pub fn render_table(snap: &Snapshot, name_of: &dyn Fn(IpAddr) -> String) -> Stri
         let host = hop
             .addrs
             .first()
-            .map_or_else(|| "???".to_string(), |a| name_of(*a));
+            .map_or_else(|| "???".to_string(), |a| label(*a, names));
         let _ = writeln!(
             out,
             "{:>3}  {:<40} {:>5.1}% {:>5} {:>7} {:>7} {:>7} {:>7} {:>7}",
@@ -42,8 +57,104 @@ pub fn render_table(snap: &Snapshot, name_of: &dyn Fn(IpAddr) -> String) -> Stri
             ms(s.stddev()),
         );
         for extra in hop.addrs.iter().skip(1) {
-            let _ = writeln!(out, "     {}", name_of(*extra));
+            let _ = writeln!(out, "     {}", label(*extra, names));
         }
+    }
+    out
+}
+
+/// Milliseconds as a JSON number rounded to microseconds, or null.
+fn ms_json(d: Option<Duration>) -> Value {
+    d.map_or(Value::Null, |d| {
+        json!((d.as_secs_f64() * 1e6).round() / 1e3)
+    })
+}
+
+fn hop_json(index: usize, hop: &Hop, names: Names) -> Value {
+    let s = &hop.stats;
+    let addresses: Vec<Value> = hop
+        .addrs
+        .iter()
+        .map(|a| json!({ "ip": a.to_string(), "name": names(*a) }))
+        .collect();
+    json!({
+        "hop": index + 1,
+        "addresses": addresses,
+        "loss_percent": s.loss_percent(),
+        "sent": s.sent(),
+        "received": s.received(),
+        "last_ms": ms_json(s.last()),
+        "avg_ms": ms_json(s.avg()),
+        "best_ms": ms_json(s.best()),
+        "worst_ms": ms_json(s.worst()),
+        "stddev_ms": ms_json(s.stddev()),
+    })
+}
+
+/// Pretty-printed JSON document. The field names are a stable interface.
+pub fn render_json(snap: &Snapshot, target: &Target, names: Names) -> String {
+    let hops: Vec<Value> = snap
+        .hops
+        .iter()
+        .take(snap.visible_len())
+        .enumerate()
+        .map(|(i, hop)| hop_json(i, hop, names))
+        .collect();
+    let doc = json!({
+        "target": target.host,
+        "address": target.address.to_string(),
+        "cycles": snap.cycles_done,
+        "reached": snap.reached_at.is_some(),
+        "hops": hops,
+    });
+    // Serializing a `Value` cannot fail.
+    serde_json::to_string_pretty(&doc).unwrap_or_default()
+}
+
+/// Quote a CSV field when it contains a comma, quote or line break.
+fn csv_field(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+fn csv_ms(d: Option<Duration>) -> String {
+    d.map_or_else(String::new, |d| format!("{:.3}", d.as_secs_f64() * 1000.0))
+}
+
+/// CSV with one row per hop. Further addresses of a hop (ECMP) go in `other_addresses`.
+pub fn render_csv(snap: &Snapshot, names: Names) -> String {
+    let mut out = String::from(
+        "hop,address,host,loss_percent,sent,received,last_ms,avg_ms,best_ms,worst_ms,stddev_ms,other_addresses\n",
+    );
+    for (i, hop) in snap.hops.iter().take(snap.visible_len()).enumerate() {
+        let s = &hop.stats;
+        let first = hop.addrs.first();
+        let others = hop
+            .addrs
+            .iter()
+            .skip(1)
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(";");
+        let _ = writeln!(
+            out,
+            "{},{},{},{:.1},{},{},{},{},{},{},{},{}",
+            i + 1,
+            first.map_or_else(String::new, ToString::to_string),
+            csv_field(&first.and_then(|a| names(*a)).unwrap_or_default()),
+            s.loss_percent(),
+            s.sent(),
+            s.received(),
+            csv_ms(s.last()),
+            csv_ms(s.avg()),
+            csv_ms(s.best()),
+            csv_ms(s.worst()),
+            csv_ms(s.stddev()),
+            csv_field(&others),
+        );
     }
     out
 }
@@ -51,7 +162,7 @@ pub fn render_table(snap: &Snapshot, name_of: &dyn Fn(IpAddr) -> String) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hoptrace_core::{Hop, HopStats};
+    use hoptrace_core::HopStats;
     use std::net::Ipv4Addr;
 
     fn hop(addrs: &[Ipv4Addr], replies_ms: &[u64], timeouts: u32) -> Hop {
@@ -68,13 +179,12 @@ mod tests {
         }
     }
 
-    fn plain(a: IpAddr) -> String {
-        a.to_string()
+    fn no_names(_: IpAddr) -> Option<String> {
+        None
     }
 
-    #[test]
-    fn renders_header_rows_and_ecmp_lines() {
-        let snap = Snapshot {
+    fn sample() -> Snapshot {
+        Snapshot {
             hops: vec![
                 hop(&[Ipv4Addr::new(10, 0, 0, 1)], &[10, 20, 30], 1),
                 hop(
@@ -86,8 +196,12 @@ mod tests {
             ],
             reached_at: Some(2),
             cycles_done: 4,
-        };
-        let text = render_table(&snap, &plain);
+        }
+    }
+
+    #[test]
+    fn table_has_header_rows_and_ecmp_lines() {
+        let text = render_table(&sample(), &no_names);
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].starts_with("Hop"));
         assert!(lines[1].contains("10.0.0.1"));
@@ -103,16 +217,82 @@ mod tests {
     }
 
     #[test]
+    fn table_prefers_names_over_addresses() {
+        let names = |ip: IpAddr| {
+            (ip == IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))).then(|| "gw.lan".to_string())
+        };
+        let text = render_table(&sample(), &names);
+        assert!(text.lines().nth(1).unwrap().contains("gw.lan"));
+        assert!(text.lines().nth(2).unwrap().contains("10.0.1.1"));
+    }
+
+    #[test]
     fn silent_hop_shows_placeholders() {
         let snap = Snapshot {
             hops: vec![hop(&[], &[], 3)],
             reached_at: None,
             cycles_done: 3,
         };
-        let text = render_table(&snap, &plain);
+        let text = render_table(&snap, &no_names);
         let row = text.lines().nth(1).unwrap();
         assert!(row.contains("???"));
         assert!(row.contains("100.0%"));
         assert!(row.contains(" - "));
+    }
+
+    #[test]
+    fn json_has_the_documented_fields() {
+        let target = Target {
+            host: "example.test",
+            address: IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+        };
+        let names = |ip: IpAddr| {
+            (ip == IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))).then(|| "gw.lan".to_string())
+        };
+        let doc: Value = serde_json::from_str(&render_json(&sample(), &target, &names)).unwrap();
+
+        assert_eq!(doc["target"], "example.test");
+        assert_eq!(doc["address"], "192.0.2.1");
+        assert_eq!(doc["cycles"], 4);
+        assert_eq!(doc["reached"], true);
+        let hops = doc["hops"].as_array().unwrap();
+        assert_eq!(hops.len(), 2, "hidden hops are not exported");
+        assert_eq!(hops[0]["hop"], 1);
+        assert_eq!(hops[0]["addresses"][0]["ip"], "10.0.0.1");
+        assert_eq!(hops[0]["addresses"][0]["name"], "gw.lan");
+        assert_eq!(hops[0]["loss_percent"], 25.0);
+        assert_eq!(hops[0]["sent"], 4);
+        assert_eq!(hops[0]["received"], 3);
+        assert_eq!(hops[0]["avg_ms"], 20.0);
+        assert_eq!(hops[1]["addresses"].as_array().unwrap().len(), 2);
+        assert!(hops[1]["addresses"][0]["name"].is_null());
+        assert!(
+            hops[1]["stddev_ms"].is_null(),
+            "one sample has no deviation"
+        );
+    }
+
+    #[test]
+    fn csv_has_header_and_one_row_per_hop() {
+        let text = render_csv(&sample(), &no_names);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines[0],
+            "hop,address,host,loss_percent,sent,received,last_ms,avg_ms,best_ms,worst_ms,stddev_ms,other_addresses"
+        );
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].starts_with("1,10.0.0.1,,25.0,4,3,30.000,20.000,10.000,30.000,10.000,"));
+        assert!(
+            lines[2].ends_with(",10.0.1.2"),
+            "ECMP address in last column: {}",
+            lines[2]
+        );
+    }
+
+    #[test]
+    fn csv_quotes_awkward_fields() {
+        assert_eq!(csv_field("plain"), "plain");
+        assert_eq!(csv_field("a,b"), "\"a,b\"");
+        assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
     }
 }
