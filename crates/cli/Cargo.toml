@@ -15,7 +15,7 @@ name = "ttlens"
 path = "src/main.rs"
 
 [dependencies]
-ttlens-core = { version = "0.1.0", path = "../core" }
+ttlens-core = { version = "0.2.0", path = "../core" }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 
