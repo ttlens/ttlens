@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - `hoptrace` CLI: live view on a terminal, `--report`, `--json`, `--csv`, `--backend`,
   `-4`/`-6`, `-n`, `-c`, `-i`, `-w`, `-s`, `-m`, and exit codes 0 (reached), 1 (not reached),
   2 (error).
+- Application icon and version information embedded in `hoptrace.exe`.
 - Static C runtime on Windows, so `hoptrace.exe` needs no Visual C++ redistributable; 32-bit and
   64-bit Windows builds and a Linux build.
 - Community files, CI (format, clippy, tests on Windows and Linux, MSRV check) and a release
