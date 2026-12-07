@@ -2,21 +2,22 @@
 //! shows the result and a link to the release page.
 //!
 //! The request sends the user's IP address and the `User-Agent` `ttlens/<version>` to
-//! `api.github.com`, nothing else, so the check is off unless the user asks for it.
+//! `github.com`, nothing else, so the check is off unless the user asks for it.
+//!
+//! It reads the redirect of `https://github.com/ttlens/ttlens/releases/latest` instead of calling
+//! the REST API: the API allows only 60 anonymous requests an hour per address, a limit that
+//! users behind one office address share and can exhaust.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use serde::Deserialize;
 use tokio::runtime::Handle;
 
-const LATEST_URL: &str = "https://api.github.com/repos/ttlens/ttlens/releases/latest";
-/// Release pages we are willing to open from a response.
-const RELEASE_PAGE_PREFIX: &str = "https://github.com/ttlens/ttlens/";
+const LATEST_URL: &str = "https://github.com/ttlens/ttlens/releases/latest";
+/// Where `LATEST_URL` redirects to: this prefix followed by the tag of the newest release.
+const TAG_PAGE_PREFIX: &str = "https://github.com/ttlens/ttlens/releases/tag/";
 const TIMEOUT: Duration = Duration::from_secs(5);
-/// A release description is a few kilobytes; refuse anything much larger.
-const MAX_BODY: u64 = 512 * 1024;
 
 /// A `major.minor.patch` version. Tags with a pre-release or build suffix are not compared.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,32 +54,23 @@ pub struct Release {
     pub url: String,
 }
 
-#[derive(Deserialize)]
-struct RawRelease {
-    tag_name: String,
-    html_url: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    prerelease: bool,
-}
-
-/// Read the `releases/latest` response.
-pub fn parse_release(json: &str) -> Result<Release, String> {
-    let raw: RawRelease = serde_json::from_str(json)
-        .map_err(|_| "GitHub sent an unexpected response.".to_string())?;
-    if raw.draft || raw.prerelease {
-        return Err("No stable release has been published yet.".into());
-    }
-    let version = Version::parse(&raw.tag_name)
-        .ok_or_else(|| format!("The latest tag, {}, is not a version number.", raw.tag_name))?;
-    // The link is opened in the browser, so only accept a page of this project.
-    if !raw.html_url.starts_with(RELEASE_PAGE_PREFIX) {
-        return Err("GitHub sent an unexpected release link.".into());
-    }
+/// Read the `Location` that `releases/latest` redirects to.
+///
+/// GitHub sends the browser to the newest stable release's page; when there is none it sends it
+/// to the list of releases. Drafts and prereleases are skipped by GitHub itself.
+pub fn parse_location(location: &str) -> Result<Release, String> {
+    let Some(tag) = location.strip_prefix(TAG_PAGE_PREFIX) else {
+        // The release list (or anything else): there is no stable release to compare with.
+        return Err("No release has been published yet.".into());
+    };
+    let tag = tag.trim_end_matches('/');
+    let version = Version::parse(tag)
+        .ok_or_else(|| format!("The latest tag, {tag}, is not a version number."))?;
+    // The tag becomes part of a link opened in the browser, so it must not carry anything but
+    // the characters of a version.
     Ok(Release {
         version,
-        url: raw.html_url,
+        url: format!("{TAG_PAGE_PREFIX}{tag}"),
     })
 }
 
@@ -106,30 +98,36 @@ pub enum Status {
 }
 
 fn fetch() -> Result<Release, String> {
+    // ureq is built without a TLS crypto provider (the default one, aws-lc, does not build for
+    // 32-bit Windows), so install `ring` as the process-wide default. An error only means a
+    // provider is already installed. rustls marks this constructor deprecated because it has no
+    // post-quantum key exchange; that does not matter for reading a public release page.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = provider.install_default();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .user_agent(format!("ttlens/{}", env!("CARGO_PKG_VERSION")))
+        // The redirect is the answer, so do not follow it.
+        .max_redirects(0)
+        .http_status_as_error(false)
         .build()
         .into();
     let response = agent
         .get(LATEST_URL)
-        .header("Accept", "application/vnd.github+json")
-        .call();
-    match response {
-        Ok(mut response) => {
-            let body = response
-                .body_mut()
-                .with_config()
-                .limit(MAX_BODY)
-                .read_to_string()
-                .map_err(|e| format!("Could not read the answer from GitHub: {e}"))?;
-            parse_release(&body)
+        .call()
+        .map_err(|error| format!("Could not reach GitHub: {error}"))?;
+    match response.status().as_u16() {
+        301 | 302 | 303 | 307 | 308 => {
+            let location = response
+                .headers()
+                .get("location")
+                .and_then(|value| value.to_str().ok())
+                .ok_or("GitHub sent an unexpected response.")?;
+            parse_location(location)
         }
-        Err(ureq::Error::StatusCode(404)) => Err("No release has been published yet.".into()),
-        Err(ureq::Error::StatusCode(403 | 429)) => {
-            Err("GitHub is limiting requests from this address. Try again later.".into())
-        }
-        Err(error) => Err(format!("Could not reach GitHub: {error}")),
+        429 => Err("GitHub is limiting requests from this address. Try again later.".into()),
+        status => Err(format!("GitHub answered with status {status}.")),
     }
 }
 
@@ -178,12 +176,6 @@ mod tests {
         Version::parse(text).unwrap()
     }
 
-    fn release_json(tag: &str, url: &str, draft: bool, prerelease: bool) -> String {
-        format!(
-            r#"{{"tag_name":"{tag}","html_url":"{url}","draft":{draft},"prerelease":{prerelease},"name":"x"}}"#
-        )
-    }
-
     const PAGE: &str = "https://github.com/ttlens/ttlens/releases/tag/v1.2.3";
 
     #[test]
@@ -223,32 +215,38 @@ mod tests {
     }
 
     #[test]
-    fn a_stable_release_is_read() {
-        let release = parse_release(&release_json("v1.2.3", PAGE, false, false)).unwrap();
+    fn a_tag_page_gives_the_release() {
+        let release = parse_location(PAGE).unwrap();
         assert_eq!(release.version, v("1.2.3"));
         assert_eq!(release.url, PAGE);
+        assert_eq!(parse_location(&format!("{PAGE}/")).unwrap().url, PAGE);
     }
 
     #[test]
-    fn drafts_and_prereleases_are_not_offered() {
-        assert!(parse_release(&release_json("v1.2.3", PAGE, true, false)).is_err());
-        assert!(parse_release(&release_json("v1.2.3", PAGE, false, true)).is_err());
+    fn the_release_list_means_no_release_yet() {
+        let error = parse_location("https://github.com/ttlens/ttlens/releases").unwrap_err();
+        assert_eq!(error, "No release has been published yet.");
     }
 
     #[test]
-    fn odd_responses_are_errors_not_panics() {
-        assert!(parse_release("").is_err());
-        assert!(parse_release("{}").is_err());
-        assert!(parse_release(r#"{"message":"Not Found"}"#).is_err());
-        assert!(parse_release(&release_json("nightly", PAGE, false, false)).is_err());
+    fn odd_locations_are_errors_not_panics() {
+        for location in [
+            "",
+            "https://example.com/ttlens/ttlens/releases/tag/v1.2.3",
+            "https://github.com/someone/else/releases/tag/v1.2.3",
+            "https://github.com/ttlens/ttlens/releases/tag/nightly",
+            "https://github.com/ttlens/ttlens/releases/tag/",
+        ] {
+            assert!(parse_location(location).is_err(), "{location:?}");
+        }
     }
 
     #[test]
-    fn only_links_to_this_project_are_accepted() {
-        let elsewhere = release_json("v1.2.3", "https://example.com/download", false, false);
-        assert!(parse_release(&elsewhere).is_err());
-        let other_repo = release_json("v1.2.3", "https://github.com/someone/else", false, false);
-        assert!(parse_release(&other_repo).is_err());
+    fn the_tag_cannot_smuggle_extra_path_or_query() {
+        for tag in ["v1.2.3?x=1", "v1.2.3/../x", "v1.2.3#frag", "v1.2.3 extra"] {
+            let location = format!("{TAG_PAGE_PREFIX}{tag}");
+            assert!(parse_location(&location).is_err(), "{tag:?}");
+        }
     }
 
     #[test]
@@ -269,6 +267,18 @@ mod tests {
             compare(&v("0.3.0"), release("0.2.0")),
             Outcome::UpToDate(v("0.3.0"))
         );
+    }
+
+    /// Real network: run with `cargo test -p ttlens-gui -- --ignored`. Until a release is
+    /// published GitHub redirects to the release list, which proves the TLS handshake and the
+    /// request worked.
+    #[test]
+    #[ignore = "needs internet access"]
+    fn live_request_reaches_github() {
+        match fetch() {
+            Ok(release) => assert!(release.url.starts_with(TAG_PAGE_PREFIX)),
+            Err(message) => assert_eq!(message, "No release has been published yet."),
+        }
     }
 
     #[test]

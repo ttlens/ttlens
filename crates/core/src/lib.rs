@@ -6,6 +6,7 @@ pub mod icmp_api;
 pub mod mock;
 pub mod prober;
 pub mod raw_socket;
+pub mod report;
 pub mod resolver;
 pub mod session;
 pub mod stats;

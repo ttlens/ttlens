@@ -3,6 +3,7 @@
 
 mod app;
 mod chart;
+mod export;
 mod history;
 mod runs;
 mod settings;

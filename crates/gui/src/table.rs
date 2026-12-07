@@ -75,7 +75,16 @@ pub fn as_text(rows: &[[String; 11]]) -> String {
     out
 }
 
-/// Draw the table. Returns the row the user clicked, if any.
+/// What the user did to the table in one frame.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Clicks {
+    /// A row was clicked (it is also selected by a double-click).
+    pub clicked: Option<usize>,
+    /// A row was double-clicked: open its details.
+    pub opened: Option<usize>,
+}
+
+/// Draw the table and report which row was clicked or double-clicked.
 pub fn show(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -83,7 +92,7 @@ pub fn show(
     losses: &[f64],
     selected: Option<usize>,
     destination: Option<usize>,
-) -> Option<usize> {
+) -> Clicks {
     let width = ui.available_width();
     let mut x = Vec::with_capacity(WIDTHS.len() + 1);
     let mut at = 0.0;
@@ -114,7 +123,7 @@ pub fn show(
         egui::Stroke::new(1.0, palette.border),
     );
 
-    let mut clicked = None;
+    let mut clicks = Clicks::default();
     for (index, cells) in rows.iter().enumerate() {
         let loss = losses.get(index).copied().unwrap_or(0.0);
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), Sense::click());
@@ -145,10 +154,13 @@ pub fn show(
             paint_cell(ui, rect, &x, column, text, &font, color);
         }
         if response.clicked() {
-            clicked = Some(index);
+            clicks.clicked = Some(index);
+        }
+        if response.double_clicked() {
+            clicks.opened = Some(index);
         }
     }
-    clicked
+    clicks
 }
 
 fn paint_cell(
