@@ -1,0 +1,9 @@
+[package]
+name = "hoptrace-core"
+description = "Probing, per-hop statistics and session engine for hoptrace"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
