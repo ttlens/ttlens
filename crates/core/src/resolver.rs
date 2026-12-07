@@ -13,6 +13,48 @@ use tokio::task::JoinHandle;
 /// How long one reverse lookup may take before the address is shown without a name.
 const DEFAULT_LOOKUP_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// Which IP versions a target may resolve to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IpFamily {
+    #[default]
+    Any,
+    V4,
+    V6,
+}
+
+impl IpFamily {
+    pub fn allows(self, ip: &IpAddr) -> bool {
+        match self {
+            Self::Any => true,
+            Self::V4 => ip.is_ipv4(),
+            Self::V6 => ip.is_ipv6(),
+        }
+    }
+}
+
+/// Resolve `host` (a name or an address literal) to one address of the wanted family.
+pub async fn resolve_host(host: &str, family: IpFamily) -> Result<IpAddr, String> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return if family.allows(&ip) {
+            Ok(ip)
+        } else {
+            Err(format!("{ip} is not of the requested IP version"))
+        };
+    }
+    let name = host.to_owned();
+    let addrs = tokio::task::spawn_blocking(move || {
+        std::net::ToSocketAddrs::to_socket_addrs(&(name.as_str(), 0))
+            .map(|it| it.map(|sa| sa.ip()).collect::<Vec<_>>())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("cannot resolve {host}: {e}"))?;
+    addrs
+        .into_iter()
+        .find(|ip| family.allows(ip))
+        .ok_or_else(|| format!("{host} has no address of the requested IP version"))
+}
+
 type LookupFn = dyn Fn(IpAddr) -> Option<String> + Send + Sync;
 
 #[derive(Debug, Clone)]
@@ -182,5 +224,19 @@ mod tests {
         r.resolve_all([A, B, A], Duration::from_secs(2)).await;
         assert_eq!(r.name(A).as_deref(), Some("n-192.0.2.1"));
         assert_eq!(r.name(B).as_deref(), Some("n-192.0.2.2"));
+    }
+
+    #[tokio::test]
+    async fn address_literals_resolve_without_dns() {
+        let v4 = resolve_host("192.0.2.7", IpFamily::Any).await.unwrap();
+        assert_eq!(v4, "192.0.2.7".parse::<IpAddr>().unwrap());
+        let v6 = resolve_host("2001:db8::1", IpFamily::V6).await.unwrap();
+        assert!(v6.is_ipv6());
+    }
+
+    #[tokio::test]
+    async fn literal_of_the_wrong_family_is_rejected() {
+        assert!(resolve_host("192.0.2.7", IpFamily::V6).await.is_err());
+        assert!(resolve_host("2001:db8::1", IpFamily::V4).await.is_err());
     }
 }

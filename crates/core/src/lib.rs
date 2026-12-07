@@ -16,6 +16,6 @@ pub use icmp_api::IcmpApiProber;
 pub use mock::MockProber;
 pub use prober::{ProbeResult, Prober, ReplyKind, UnreachableCode};
 pub use raw_socket::RawSocketProber;
-pub use resolver::Resolver;
+pub use resolver::{resolve_host, IpFamily, Resolver};
 pub use session::{Hop, Session, SessionConfig, SessionError, Snapshot};
 pub use stats::HopStats;

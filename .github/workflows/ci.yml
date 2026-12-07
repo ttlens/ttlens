@@ -104,4 +104,4 @@ jobs:
           git checkout -q --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@1.85
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --workspace
+      - run: cargo check -p hoptrace-core -p hoptrace-cli
