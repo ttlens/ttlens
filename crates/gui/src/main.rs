@@ -9,6 +9,7 @@ mod settings;
 mod table;
 mod theme;
 mod trace;
+mod update;
 
 use std::sync::Arc;
 

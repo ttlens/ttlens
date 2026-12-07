@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
 - The project was renamed from hoptrace to TTLens. Crates are `ttlens-core`, `ttlens-cli` and `ttlens-gui`; the executables are `ttlens` and `ttlens-gui`.
 
 ### Added
-- `ttlens-gui`: graphical front end (egui) with a sidebar, dark and light themes, Start/Stop/Restart, status cards, a clickable hop table with StDev, a latency-over-time chart, hop details and Copy table. A Settings page stores defaults for interval, packet size, max hops, backend, DNS and theme (Auto, Light or Dark) between runs. A History page lists recent traces (kept between runs, with Trace again and Clear history) and an About page shows version, license and the WinMTR note. Export is not done yet.
+- `ttlens-gui`: graphical front end (egui) with a sidebar, dark and light themes, Start/Stop/Restart, status cards, a clickable hop table with StDev, a latency-over-time chart, hop details and Copy table. A Settings page stores defaults for interval, packet size, max hops, backend, DNS and theme (Auto, Light or Dark) between runs. A History page lists recent traces (kept between runs, with Trace again and Clear history) and an About page shows version, license and the WinMTR note. An opt-in update check (About page, and a Settings option that is off by default) tells you when a newer release exists; it downloads nothing. Export is not done yet.
 - Host resolution helpers `resolve_host` and `IpFamily` in `ttlens-core`, shared by the CLI and GUI.
 - `ttlens-core`: `Prober` trait, `HopStats` (loss, last/best/worst/average, standard deviation),
   `Session` engine (per-hop probe cycles, stops probing past the destination, cancellation, ECMP

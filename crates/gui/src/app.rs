@@ -15,6 +15,7 @@ use crate::settings::{self, BackendChoice, Settings, ThemeChoice};
 use crate::table;
 use crate::theme::Palette;
 use crate::trace::{Options, Phase, Trace};
+use crate::update::{Checker, Outcome, Status};
 
 /// How often the window redraws while a trace is running.
 const REPAINT_EVERY: Duration = Duration::from_millis(250);
@@ -62,6 +63,7 @@ pub struct TtlensApp {
     runs: RunLog,
     /// Whether the current trace is already in `runs`.
     run_logged: bool,
+    updates: Checker,
 }
 
 impl TtlensApp {
@@ -80,6 +82,10 @@ impl TtlensApp {
         ctx.set_theme(settings.theme.preference());
         let mut options = Options::default();
         settings.apply_to(&mut options);
+        let updates = Checker::default();
+        if settings.check_updates {
+            updates.start(&runtime);
+        }
         Self {
             runtime,
             options,
@@ -93,6 +99,7 @@ impl TtlensApp {
             settings,
             runs,
             run_logged: true,
+            updates,
         }
     }
 
@@ -613,6 +620,21 @@ impl TtlensApp {
             });
         });
         ui.add_space(GAP);
+        card(ui, p, 16, 14, |ui| {
+            ui.label(RichText::new("Updates").strong());
+            ui.add_space(6.0);
+            ui.checkbox(&mut s.check_updates, "Check for updates when TTLens starts");
+            ui.label(
+                RichText::new(
+                    "Asks GitHub for the latest release. This sends your IP address and the \
+                     program name and version to api.github.com. Nothing is downloaded or \
+                     installed; the About page shows the result.",
+                )
+                .size(12.0)
+                .color(p.text_weak),
+            );
+        });
+        ui.add_space(GAP);
         ui.horizontal(|ui| {
             if ui.button("Reset to defaults").clicked() {
                 *s = Settings::default();
@@ -715,6 +737,40 @@ impl TtlensApp {
         }
     }
 
+    /// The "Check now" button and the result of the last check.
+    fn update_status(&self, ui: &mut egui::Ui, p: &Palette) {
+        let status = self.updates.status();
+        ui.horizontal(|ui| {
+            let checking = status == Status::Checking;
+            if ui
+                .add_enabled(!checking, egui::Button::new("Check now"))
+                .clicked()
+            {
+                self.updates.start(&self.runtime);
+            }
+            match &status {
+                Status::Idle => {}
+                Status::Checking => {
+                    ui.label(RichText::new("Checking...").color(p.text_weak));
+                    ui.ctx().request_repaint_after(REPAINT_EVERY);
+                }
+                Status::Done(Outcome::UpToDate(version)) => {
+                    ui.label(RichText::new(format!("Up to date (v{version})")).color(p.ok));
+                }
+                Status::Done(Outcome::Available(release)) => {
+                    ui.label(
+                        RichText::new(format!("Version {} is available", release.version))
+                            .color(p.warn),
+                    );
+                    ui.hyperlink_to("Download", &release.url);
+                }
+                Status::Failed(message) => {
+                    ui.label(RichText::new(message).color(p.bad));
+                }
+            }
+        });
+    }
+
     fn about_page(&self, ui: &mut egui::Ui, p: &Palette) {
         ui.label(RichText::new("About").size(20.0).strong());
         ui.add_space(GAP);
@@ -743,6 +799,9 @@ impl TtlensApp {
                     ui.end_row();
                     ui.label(RichText::new("Project").color(p.text_weak));
                     ui.hyperlink("https://github.com/ttlens/ttlens");
+                    ui.end_row();
+                    ui.label(RichText::new("Updates").color(p.text_weak));
+                    self.update_status(ui, p);
                     ui.end_row();
                 });
             ui.add_space(GAP);

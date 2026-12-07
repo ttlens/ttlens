@@ -57,6 +57,9 @@ Piping the output also selects report mode. When a hop answers from several addr
 ### JSON and CSV
 `--json` prints an object with `target`, `address`, `cycles`, `reached` and `hops`. Each hop has `hop`, `addresses` (`ip`, `name`), `loss_percent`, `sent`, `received`, `last_ms`, `avg_ms`, `best_ms`, `worst_ms` and `stddev_ms`; times are `null` when there is no sample. `--csv` has one row per hop with the same columns, and further addresses of a hop in `other_addresses`.
 
+## Update check
+The GUI can look for a newer release. It is off by default: turn it on under Settings, or press **Check now** on the About page. The check asks `api.github.com` for the latest release, which sends your IP address and the string `ttlens/<version>`, and nothing else. It never downloads or installs anything; if a newer version exists, the About page links to its release page. The CLI makes no network requests apart from the probes and DNS lookups.
+
 ## Backends
 | Backend | Platforms | Rights | Notes |
 |---|---|---|---|

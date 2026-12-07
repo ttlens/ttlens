@@ -76,6 +76,9 @@ pub struct Settings {
     pub backend: BackendChoice,
     pub resolve_dns: bool,
     pub theme: ThemeChoice,
+    /// Look for a newer release when the program starts. Off unless the user turns it on,
+    /// because the request tells GitHub the user's IP address.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -88,6 +91,7 @@ impl Default for Settings {
             backend: BackendChoice::Auto,
             resolve_dns: options.resolve_dns,
             theme: ThemeChoice::Dark,
+            check_updates: false,
         }
     }
 }
@@ -129,6 +133,11 @@ mod tests {
     }
 
     #[test]
+    fn update_check_is_off_by_default() {
+        assert!(!Settings::default().check_updates);
+    }
+
+    #[test]
     fn apply_keeps_host_and_ipv6() {
         let mut options = Options {
             host: "example.com".into(),
@@ -142,6 +151,7 @@ mod tests {
             backend: BackendChoice::Raw,
             resolve_dns: false,
             theme: ThemeChoice::Light,
+            check_updates: true,
         };
         settings.apply_to(&mut options);
         assert_eq!(options.host, "example.com");
