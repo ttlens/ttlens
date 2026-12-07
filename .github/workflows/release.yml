@@ -47,16 +47,16 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --target ${{ matrix.target }}
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p hoptrace-cli
+        run: cargo build --release --locked --target ${{ matrix.target }} -p ttlens-cli
       - name: Package
         env:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          dir="hoptrace-${TAG}-${{ matrix.name }}"
+          dir="ttlens-${TAG}-${{ matrix.name }}"
           mkdir "$dir"
-          exe=hoptrace
-          if [ "${{ runner.os }}" = "Windows" ]; then exe=hoptrace.exe; fi
+          exe=ttlens
+          if [ "${{ runner.os }}" = "Windows" ]; then exe=ttlens.exe; fi
           cp "target/${{ matrix.target }}/release/$exe" README.md LICENSE CHANGELOG.md "$dir/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             pwsh -Command "Compress-Archive -Path '$dir' -DestinationPath '$dir.zip'"

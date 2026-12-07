@@ -1,9 +1,9 @@
-# Contributing to hoptrace
+# Contributing to ttlens
 
 Thanks for helping. This project is small and early, so a short discussion before a large change saves everyone time.
 
 ## Clean-room rule
-hoptrace is MIT licensed and must stay free of GPL code. **Do not copy, port or paraphrase code from the original WinMTR (GPL v2), `mtr`, or any other GPL/AGPL project.** Work from public documentation (the `mtr` man page, Win32 `IcmpSendEcho2` docs, RFC 792 and RFC 4443) and your own design. If you have studied such code closely, say so in the pull request so a maintainer can decide how to handle it.
+ttlens is MIT licensed and must stay free of GPL code. **Do not copy, port or paraphrase code from the original WinMTR (GPL v2), `mtr`, or any other GPL/AGPL project.** Work from public documentation (the `mtr` man page, Win32 `IcmpSendEcho2` docs, RFC 792 and RFC 4443) and your own design. If you have studied such code closely, say so in the pull request so a maintainer can decide how to handle it.
 
 ## Getting started
 1. Install a stable Rust toolchain. On Windows, install the Visual Studio Build Tools (C++ workload).

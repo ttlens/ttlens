@@ -2,24 +2,26 @@ mod output;
 mod terminal;
 
 use std::io::IsTerminal;
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::IpAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
-use hoptrace_core::{AnyProber, Backend, Resolver, Session, SessionConfig, Snapshot};
+use ttlens_core::{
+    resolve_host, AnyProber, Backend, IpFamily, Resolver, Session, SessionConfig, Snapshot,
+};
 
 use output::Target;
 
 /// Traceroute and ping in one tool.
 ///
-/// On a terminal hoptrace shows a live view until you press Ctrl+C. With --report, --json or
+/// On a terminal ttlens shows a live view until you press Ctrl+C. With --report, --json or
 /// --csv, or when output is piped, it runs a fixed number of cycles and prints the result.
 ///
 /// Exit codes: 0 destination reached, 1 destination not reached, 2 usage or runtime error.
 #[derive(Parser, Debug)]
-#[command(name = "hoptrace", version)]
+#[command(name = "ttlens", version)]
 struct Args {
     /// Host name or IP address to trace
     host: String,
@@ -99,47 +101,6 @@ fn positive_secs(s: &str) -> Result<f64, String> {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Family {
-    Any,
-    V4,
-    V6,
-}
-
-impl Family {
-    fn allows(self, ip: &IpAddr) -> bool {
-        match self {
-            Self::Any => true,
-            Self::V4 => ip.is_ipv4(),
-            Self::V6 => ip.is_ipv6(),
-        }
-    }
-}
-
-/// Resolve `host` to one address of the wanted family.
-async fn resolve(host: &str, family: Family) -> Result<IpAddr, String> {
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return if family.allows(&ip) {
-            Ok(ip)
-        } else {
-            Err(format!("{ip} is not of the requested IP version"))
-        };
-    }
-    let name = host.to_owned();
-    let addrs = tokio::task::spawn_blocking(move || {
-        (name.as_str(), 0)
-            .to_socket_addrs()
-            .map(|it| it.map(|sa| sa.ip()).collect::<Vec<_>>())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("cannot resolve {host}: {e}"))?;
-    addrs
-        .into_iter()
-        .find(|ip| family.allows(ip))
-        .ok_or_else(|| format!("{host} has no address of the requested IP version"))
-}
-
 async fn ctrl_c() {
     let _ = tokio::signal::ctrl_c().await;
 }
@@ -173,7 +134,7 @@ async fn print_result(
     match format {
         Format::Table => {
             println!(
-                "hoptrace to {} ({}), {} cycles",
+                "ttlens to {} ({}), {} cycles",
                 target.host, target.address, snapshot.cycles_done
             );
             print!("{}", output::render_table(snapshot, &names));
@@ -204,7 +165,7 @@ async fn run_live(
             }
             let names = |ip| resolver.name(ip);
             let frame = format!(
-                "hoptrace to {} ({})   cycles: {}   Ctrl+C to quit\n\n{}",
+                "ttlens to {} ({})   cycles: {}   Ctrl+C to quit\n\n{}",
                 target.host,
                 target.address,
                 snapshot.cycles_done,
@@ -224,11 +185,11 @@ async fn run_live(
 
 async fn run(args: Args) -> Result<ExitCode, String> {
     let family = match (args.ipv4, args.ipv6) {
-        (true, _) => Family::V4,
-        (_, true) => Family::V6,
-        _ => Family::Any,
+        (true, _) => IpFamily::V4,
+        (_, true) => IpFamily::V6,
+        _ => IpFamily::Any,
     };
-    let address = resolve(&args.host, family).await?;
+    let address = resolve_host(&args.host, family).await?;
     let target = Target {
         host: &args.host,
         address,
@@ -288,7 +249,7 @@ async fn main() -> ExitCode {
     match run(Args::parse()).await {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("hoptrace: {message}");
+            eprintln!("ttlens: {message}");
             ExitCode::from(2)
         }
     }

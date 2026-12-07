@@ -1,13 +1,13 @@
-# hoptrace
+# TTLens
 
-[![CI](https://github.com/udienz/hoptrace/actions/workflows/ci.yml/badge.svg)](https://github.com/udienz/hoptrace/actions/workflows/ci.yml)
+[![CI](https://github.com/ttlens/ttlens/actions/workflows/ci.yml/badge.svg)](https://github.com/ttlens/ttlens/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Traceroute and ping in one live view: per-hop loss, latency and jitter, in the spirit of `mtr`. Written in Rust, one executable, no installer.
 
 ```
-$ hoptrace example.com --report -c 10
-hoptrace to example.com (93.184.216.34), 10 cycles
+$ ttlens example.com --report -c 10
+ttlens to example.com (93.184.216.34), 10 cycles
 Hop  Host                                      Loss%   Snt    Last     Avg    Best    Wrst   StDev
   1  gateway.lan                                0.0%    10     2.0     1.8     1.0     3.0     0.6
   2  203.0.113.1                                0.0%    10    17.0    17.4    16.0    19.0     1.0
@@ -16,7 +16,7 @@ Hop  Host                                      Loss%   Snt    Last     Avg    Be
 ```
 
 ## Install
-Download the archive for your platform from the [releases page](https://github.com/udienz/hoptrace/releases) (Windows x64, Windows x86, Linux x64), check it against `SHA256SUMS`, and extract `hoptrace` (or `hoptrace.exe`). The Windows build has the C runtime built in, so nothing else needs installing.
+Download the archive for your platform from the [releases page](https://github.com/ttlens/ttlens/releases) (Windows x64, Windows x86, Linux x64), check it against `SHA256SUMS`, and extract `ttlens` (or `ttlens.exe`). The Windows build has the C runtime built in, so nothing else needs installing.
 
 Or build from source (Rust 1.85 or newer; on Windows also the Visual Studio Build Tools with the C++ workload):
 
@@ -24,15 +24,15 @@ Or build from source (Rust 1.85 or newer; on Windows also the Visual Studio Buil
 cargo build --release
 ```
 
-The binary is `target/release/hoptrace`.
+The binary is `target/release/ttlens`.
 
 ## Usage
 ```
-hoptrace <host>                    live view until Ctrl+C (on a terminal)
-hoptrace <host> --report -c 10     run 10 cycles, then print a table
-hoptrace <host> --json             run 10 cycles, then print JSON
-hoptrace <host> --csv -c 30        run 30 cycles, then print CSV
-hoptrace -n -6 <host>              no reverse DNS, IPv6 only
+ttlens <host>                    live view until Ctrl+C (on a terminal)
+ttlens <host> --report -c 10     run 10 cycles, then print a table
+ttlens <host> --json             run 10 cycles, then print JSON
+ttlens <host> --csv -c 30        run 30 cycles, then print CSV
+ttlens -n -6 <host>              no reverse DNS, IPv6 only
 ```
 
 | Option | Meaning |
@@ -63,7 +63,7 @@ Piping the output also selects report mode. When a hop answers from several addr
 | `icmp` | Windows | none | Uses the Win32 ICMP API. Default on Windows. Whole-millisecond timing. |
 | `raw` | Windows, Linux | Linux: root or `CAP_NET_RAW`; Windows: may need Administrator | Builds ICMP packets itself. Default on Linux. |
 
-On Linux, give the binary the capability once instead of running as root: `sudo setcap cap_net_raw+ep ./hoptrace`.
+On Linux, give the binary the capability once instead of running as root: `sudo setcap cap_net_raw+ep ./ttlens`.
 
 ## Troubleshooting
 - **Every hop shows `???`.** A firewall, VPN or antivirus is probably dropping ICMP. Try another host, or `--backend icmp` on Windows.
@@ -78,13 +78,14 @@ On Linux, give the binary the capability once instead of running as root: `sudo 
 
 | Path | Purpose |
 |---|---|
-| `crates/core` | `hoptrace-core`: probing abstraction, statistics, session engine, resolver |
-| `crates/cli` | `hoptrace-cli`: the `hoptrace` binary |
+| `crates/core` | `ttlens-core`: probing abstraction, statistics, session engine, resolver |
+| `crates/cli` | `ttlens-cli`: the `ttlens` binary |
+| `crates/gui` | `ttlens-gui`: the `ttlens-gui` window (work in progress) |
 
 ## Origins
-hoptrace is a Rust rewrite of [WinMTR](https://github.com/WinMTR/WinMTR-Official), the Windows traceroute/ping tool that itself follows Matt's Traceroute (`mtr`). It carries WinMTR's idea over to Rust and adds IPv6, Linux support, JSON/CSV output and a testable core library.
+TTLens is [WinMTR](https://github.com/WinMTR/WinMTR-Official) ported to Rust. WinMTR is the Windows traceroute/ping tool that itself follows Matt's Traceroute (`mtr`). TTLens brings the same idea to Rust and adds IPv6, Linux support, JSON/CSV output and a testable core library. It also has a graphical front end, `ttlens-gui`, which is still in development.
 
-It is a clean-room reimplementation: it was written from public documentation and the WinMTR user-facing behaviour, and it contains no WinMTR source code. WinMTR is licensed under GPL v2; hoptrace is licensed separately under the MIT License.
+"Ported" here means rewritten from scratch in a clean-room process: the code was written from public documentation and WinMTR's user-facing behaviour, and it contains no WinMTR source code. WinMTR is licensed under GPL v2; TTLens is licensed separately under the MIT License.
 
 ## License
 [MIT](LICENSE)

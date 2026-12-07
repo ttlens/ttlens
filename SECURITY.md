@@ -1,7 +1,7 @@
 # Security Policy
 
 ## Supported versions
-hoptrace is pre-1.0. Only the latest commit on `main` and the latest release receive security fixes.
+ttlens is pre-1.0. Only the latest commit on `main` and the latest release receive security fixes.
 
 ## Reporting a vulnerability
 Please do not open a public issue for security problems.

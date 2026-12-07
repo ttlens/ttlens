@@ -6,17 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The project was renamed from hoptrace to TTLens. Crates are `ttlens-core`, `ttlens-cli` and `ttlens-gui`; the executables are `ttlens` and `ttlens-gui`.
+
 ### Added
-- `hoptrace-core`: `Prober` trait, `HopStats` (loss, last/best/worst/average, standard deviation),
+- `ttlens-gui`: first scaffold of the graphical front end (egui): host box, Start/Stop, options and a live hop table. Not yet verified on every graphics setup.
+- Host resolution helpers `resolve_host` and `IpFamily` in `ttlens-core`, shared by the CLI and GUI.
+- `ttlens-core`: `Prober` trait, `HopStats` (loss, last/best/worst/average, standard deviation),
   `Session` engine (per-hop probe cycles, stops probing past the destination, cancellation, ECMP
   address tracking), cached reverse-DNS `Resolver`, and `MockProber` for tests.
 - Windows backend on the Win32 ICMP API for IPv4 and IPv6; needs no administrator rights.
 - Raw-socket backend (ICMP and ICMPv6) for Windows and Linux, with unit-tested packet building and
   parsing.
-- `hoptrace` CLI: live view on a terminal, `--report`, `--json`, `--csv`, `--backend`,
+- `ttlens` CLI: live view on a terminal, `--report`, `--json`, `--csv`, `--backend`,
   `-4`/`-6`, `-n`, `-c`, `-i`, `-w`, `-s`, `-m`, and exit codes 0 (reached), 1 (not reached),
   2 (error).
-- Static C runtime on Windows, so `hoptrace.exe` needs no Visual C++ redistributable; 32-bit and
+- Application icon and version information embedded in `ttlens.exe`.
+- Static C runtime on Windows, so `ttlens.exe` needs no Visual C++ redistributable; 32-bit and
   64-bit Windows builds and a Linux build.
 - Community files, CI (format, clippy, tests on Windows and Linux, MSRV check) and a release
   workflow that builds a draft release with checksums.

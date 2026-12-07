@@ -1,4 +1,4 @@
-# Link the C runtime statically on Windows so hoptrace.exe runs without the VC++ redistributable.
+# Link the C runtime statically on Windows so ttlens.exe runs without the VC++ redistributable.
 # Note: a RUSTFLAGS environment variable replaces this setting.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]

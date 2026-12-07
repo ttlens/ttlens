@@ -1,0 +1,23 @@
+[package]
+name = "ttlens-gui"
+description = "Graphical front end for ttlens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+rust-version = "1.95"
+
+[[bin]]
+name = "ttlens-gui"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "clipboard", "links", "wayland", "x11"] }
+ttlens-core = { version = "0.1.0", path = "../core" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
+
+[build-dependencies]
+winresource = "0.1.34"
