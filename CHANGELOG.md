@@ -6,11 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Changed
 - The project was renamed from hoptrace to TTLens. Crates are `ttlens-core`, `ttlens-cli` and `ttlens-gui`; the executables are `ttlens` and `ttlens-gui`.
 
 ### Added
-- `ttlens-gui`: graphical front end (egui) with a sidebar, dark and light themes, Start/Stop/Restart, status cards, a clickable hop table with StDev, a latency-over-time chart, hop details and Copy table. A Settings page stores defaults for interval, packet size, max hops, backend, DNS and theme (Auto, Light or Dark) between runs. A History page lists recent traces (kept between runs, with Trace again and Clear history) and an About page shows version, license and the WinMTR note. An opt-in update check (About page, and a Settings option that is off by default) tells you when a newer release exists; it downloads nothing. Export is not done yet.
+- `ttlens-gui`: graphical front end (egui) with a sidebar, dark and light themes, Start/Stop/Restart, status cards, a clickable hop table with StDev, a latency-over-time chart, hop details and Copy table. A Settings page stores defaults for interval, packet size, max hops, backend, DNS and theme (Auto, Light or Dark) between runs. A History page lists recent traces (kept between runs, with Trace again and Clear history) and an About page shows version, license and the WinMTR note. An opt-in update check (About page, and a Settings option that is off by default) tells you when a newer release exists; it downloads nothing.
 - Host resolution helpers `resolve_host` and `IpFamily` in `ttlens-core`, shared by the CLI and GUI.
 - `ttlens_core::report`: the text, JSON and CSV renderers moved here from the CLI so both front ends print the same thing, plus a new `render_html` that produces a self-contained page (inline CSS, no scripts, everything escaped).
 - GUI: **Export** saves the table as text, CSV, JSON or HTML to the Downloads folder (file name with host and UTC time; never overwrites). A double-click on a hop opens a window with all its addresses, its counters and its round-trip history; the details card lists up to three addresses.
@@ -35,5 +37,5 @@ All notable changes to this project are documented here. The format follows
   TTL-exceeded messages from routers, so intermediate hops show as lost. Use the default `icmp`
   backend on Windows.
 - The Win32 ICMP API reports whole milliseconds only.
-- The Linux binary has been compiled and linted in CI but not run against a live network by the
-  author.
+- The Linux binary is built and linted in CI and was run once under WSL2 (needs `CAP_NET_RAW`, see the
+  README); it has had little testing on other distributions.
