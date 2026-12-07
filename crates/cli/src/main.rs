@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::Parser;
-use hoptrace_core::{AnyProber, Resolver, Session, SessionConfig, Snapshot};
+use hoptrace_core::{AnyProber, Backend, Resolver, Session, SessionConfig, Snapshot};
 
 use output::Target;
 
@@ -56,6 +56,10 @@ struct Args {
     #[arg(short = '6')]
     ipv6: bool,
 
+    /// Probe method: auto, icmp (Windows API, no admin needed) or raw (needs admin/root)
+    #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
+    backend: BackendArg,
+
     /// Run the cycles, then print a text report
     #[arg(short = 'r', long, conflicts_with_all = ["json", "csv"])]
     report: bool,
@@ -67,6 +71,23 @@ struct Args {
     /// Run the cycles, then print CSV
     #[arg(long)]
     csv: bool,
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum BackendArg {
+    Auto,
+    Icmp,
+    Raw,
+}
+
+impl From<BackendArg> for Backend {
+    fn from(b: BackendArg) -> Self {
+        match b {
+            BackendArg::Auto => Self::Auto,
+            BackendArg::Icmp => Self::Icmp,
+            BackendArg::Raw => Self::Raw,
+        }
+    }
 }
 
 fn positive_secs(s: &str) -> Result<f64, String> {
@@ -239,7 +260,7 @@ async fn run(args: Args) -> Result<ExitCode, String> {
             timeout: Duration::from_secs_f64(args.timeout),
             cycles,
         },
-        AnyProber::auto()?,
+        AnyProber::new(args.backend.into())?,
     ));
     let resolver = if args.no_dns {
         Resolver::disabled()

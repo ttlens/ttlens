@@ -5,15 +5,17 @@ pub mod backend;
 pub mod icmp_api;
 pub mod mock;
 pub mod prober;
+pub mod raw_socket;
 pub mod resolver;
 pub mod session;
 pub mod stats;
 
-pub use backend::AnyProber;
+pub use backend::{AnyProber, Backend};
 #[cfg(windows)]
 pub use icmp_api::IcmpApiProber;
 pub use mock::MockProber;
 pub use prober::{ProbeResult, Prober, ReplyKind, UnreachableCode};
+pub use raw_socket::RawSocketProber;
 pub use resolver::Resolver;
 pub use session::{Hop, Session, SessionConfig, SessionError, Snapshot};
 pub use stats::HopStats;
