@@ -1,0 +1,97 @@
+name: Release
+
+# Runs when a version tag such as v1.0.0 is pushed. It builds Windows (x64, x86) and Linux (x64)
+# binaries, runs the tests for each target, and creates a DRAFT GitHub release with checksums.
+# Review the draft and publish it by hand.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+  COMMIT_SHA: ${{ github.sha }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64 }
+          - { os: windows-latest, target: i686-pc-windows-msvc, name: windows-x86 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, name: linux-x64 }
+    steps:
+      # actions/checkout cannot fetch this SHA-256 repository (see CLAUDE.md).
+      - name: Checkout (SHA-256 repository)
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "$REPO_URL"
+          git fetch --no-tags --depth=1 origin "$COMMIT_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Test
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p hoptrace-cli
+      - name: Package
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          dir="hoptrace-${TAG}-${{ matrix.name }}"
+          mkdir "$dir"
+          exe=hoptrace
+          if [ "${{ runner.os }}" = "Windows" ]; then exe=hoptrace.exe; fi
+          cp "target/${{ matrix.target }}/release/$exe" README.md LICENSE CHANGELOG.md "$dir/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            pwsh -Command "Compress-Archive -Path '$dir' -DestinationPath '$dir.zip'"
+            echo "ASSET=$dir.zip" >> "$GITHUB_ENV"
+          else
+            tar czf "$dir.tar.gz" "$dir"
+            echo "ASSET=$dir.tar.gz" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum * > SHA256SUMS)
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag \
+            --draft

@@ -14,3 +14,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # The tag of this action is a Rust version (the MSRV job pins @1.85), not an action
+      # version, so a "bump" changes the toolchain under test or points at a Rust that does
+      # not exist. Change that pin by hand when the MSRV changes.
+      - dependency-name: "dtolnay/rust-toolchain"

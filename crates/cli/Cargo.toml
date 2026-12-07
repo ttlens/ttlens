@@ -3,6 +3,10 @@ name = "hoptrace-cli"
 description = "Command-line front end for hoptrace"
 version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -11,5 +15,10 @@ name = "hoptrace"
 path = "src/main.rs"
 
 [dependencies]
-hoptrace-core = { path = "../core" }
+hoptrace-core = { version = "0.1.0", path = "../core" }
 clap = { version = "4", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "time"] }
+serde_json = "1.0.156"
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Console"] }
