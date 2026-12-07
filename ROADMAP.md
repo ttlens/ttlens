@@ -1,7 +1,7 @@
 # ttlens: design and roadmap
 
 Clean-room Rust tool in the spirit of mtr: traceroute + ping in one live per-hop view. MIT licensed.
-v1 scope: core library + CLI. GUI is out of scope until v1 ships. Windows first, then Linux; macOS opportunistic.
+v1 scope: core library + CLI. The GUI (`crates/gui`, egui) is in progress alongside it and tracked in the GUI milestone. Windows first, then Linux; macOS opportunistic.
 
 ## Clean-room rules
 - Specify behaviour from public docs (mtr man page, Win32 `IcmpSendEcho2` docs, RFC 792 / 4443), never from the WinMTR C++ source.
@@ -13,6 +13,7 @@ ttlens/
   crates/
     core/   ttlens-core (lib): probing, stats, resolver, session engine
     cli/    ttlens-cli (bin `ttlens`): args, live table, report output
+    gui/    ttlens-gui (bin `ttlens-gui`): egui window, shares the core
 ```
 
 ## Core design
@@ -85,7 +86,7 @@ On the development machine (Windows 11, not elevated, Windows Firewall enabled) 
 **Risks:** AV false positives on unsigned binaries; x86 FFI differences.
 
 ### Later (post v1)
-GUI (egui), saved history/options, HTML export, per-hop details view, TCP/UDP probe modes, macOS support, ASN/geo enrichment.
+GUI features beyond the scaffold (history, charts, themes; see the GUI milestone), saved history/options, HTML export, per-hop details view, TCP/UDP probe modes, macOS support, ASN/geo enrichment.
 
 ## Risks (cross-cutting)
 - Win32 ICMP API can drop some TTL-expired replies (false loss); raw backend is the mitigation.
@@ -99,7 +100,7 @@ GUI (egui), saved history/options, HTML export, per-hop details view, TCP/UDP pr
 - Minimum Windows version for the ICMP API behaviour we rely on (only Windows 11 was tested).
 - Why the Windows raw backend misses TTL-exceeded messages, and whether elevation or a firewall rule fixes it.
 - ~~Live view library~~: plain ANSI redraw (decided; revisit if resizing or width handling needs more).
-- **Name clash on crates.io:** a crate named `ttlens` (an "mtr-style path traces over an unprivileged ICMP socket" tool by another owner, v0.1.0) already exists, so the CLI cannot be published under that name. `ttlens-core` and `ttlens-cli` are free. Decide: publish only the `-core`/`-cli` names, rename the project, or skip crates.io and distribute binaries only.
+- ~~Name clash on crates.io~~: the project was named hoptrace, whose crates.io name was taken. It was renamed to ttlens, and `ttlens`, `ttlens-core`, `ttlens-cli` and `ttlens-gui` were unclaimed when checked.
 - Linux: run the binary against a live network (raw sockets need `CAP_NET_RAW`) before calling Linux supported.
 - Release: run the release workflow once on a throwaway tag in a fork or after bumping to `0.2.0-rc.1`, since it has never been executed.
 - Release steps still manual: bump the version in `Cargo.toml`, move the CHANGELOG `Unreleased` section under the version and date, tag `vX.Y.Z`, review and publish the draft release, then `cargo publish -p ttlens-core` followed by `-p ttlens-cli`.

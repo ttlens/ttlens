@@ -6,7 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The project was renamed from hoptrace to TTLens. Crates are `ttlens-core`, `ttlens-cli` and `ttlens-gui`; the executables are `ttlens` and `ttlens-gui`.
+
 ### Added
+- `ttlens-gui`: first scaffold of the graphical front end (egui): host box, Start/Stop, options and a live hop table. Not yet verified on every graphics setup.
+- Host resolution helpers `resolve_host` and `IpFamily` in `ttlens-core`, shared by the CLI and GUI.
 - `ttlens-core`: `Prober` trait, `HopStats` (loss, last/best/worst/average, standard deviation),
   `Session` engine (per-hop probe cycles, stops probing past the destination, cancellation, ECMP
   address tracking), cached reverse-DNS `Resolver`, and `MockProber` for tests.

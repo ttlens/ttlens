@@ -80,11 +80,12 @@ On Linux, give the binary the capability once instead of running as root: `sudo 
 |---|---|
 | `crates/core` | `ttlens-core`: probing abstraction, statistics, session engine, resolver |
 | `crates/cli` | `ttlens-cli`: the `ttlens` binary |
+| `crates/gui` | `ttlens-gui`: the `ttlens-gui` window (work in progress) |
 
 ## Origins
-ttlens is [WinMTR](https://github.com/WinMTR/WinMTR-Official) ported to Rust. WinMTR is the Windows traceroute/ping tool that itself follows Matt's Traceroute (`mtr`). ttlens brings the same idea to Rust and adds IPv6, Linux support, JSON/CSV output and a testable core library. A graphical front end, as WinMTR has, is planned.
+TTLens is [WinMTR](https://github.com/WinMTR/WinMTR-Official) ported to Rust. WinMTR is the Windows traceroute/ping tool that itself follows Matt's Traceroute (`mtr`). TTLens brings the same idea to Rust and adds IPv6, Linux support, JSON/CSV output and a testable core library. It also has a graphical front end, `ttlens-gui`, which is still in development.
 
-"Ported" here means rewritten from scratch in a clean-room process: the code was written from public documentation and WinMTR's user-facing behaviour, and it contains no WinMTR source code. WinMTR is licensed under GPL v2; ttlens is licensed separately under the MIT License.
+"Ported" here means rewritten from scratch in a clean-room process: the code was written from public documentation and WinMTR's user-facing behaviour, and it contains no WinMTR source code. WinMTR is licensed under GPL v2; TTLens is licensed separately under the MIT License.
 
 ## License
 [MIT](LICENSE)
