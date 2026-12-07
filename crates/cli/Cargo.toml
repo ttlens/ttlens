@@ -13,3 +13,4 @@ path = "src/main.rs"
 [dependencies]
 hoptrace-core = { path = "../core" }
 clap = { version = "4", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "time"] }
