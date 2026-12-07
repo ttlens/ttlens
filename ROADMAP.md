@@ -34,7 +34,9 @@ hoptrace/
 
 ## Roadmap
 
-Status: M0 partly done (scaffold, `Prober` trait, `HopStats` + 3 unit tests exist; never compiled yet).
+Status: **M0 done** (workspace, `Prober` trait, `HopStats`, `MockProber`, CI green on Windows + Linux, docs). **M1 in progress**: `IcmpApiProber` (IPv4) is implemented and verified against loopback; still to do: `Session` engine, `--report` CLI, forward DNS, exit codes, Ctrl+C handling.
+
+Implementation notes: `IcmpApiProber` calls the blocking `IcmpSendEcho` inside `tokio::task::spawn_blocking`, one handle per probe (stateless, safe to run concurrently), rather than the async `IcmpSendEcho2`. RTT has millisecond resolution because the API reports whole milliseconds. Revisit `IcmpSendEcho2` if thread usage becomes a problem.
 
 ### M0: Foundations
 **Goal:** a repo that builds, tests and lints on Windows and Linux from the first commit, with the testable core in place.

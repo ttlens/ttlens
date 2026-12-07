@@ -18,7 +18,8 @@ pub enum UnreachableCode {
     Protocol,
     Port,
     AdminProhibited,
-    Other(u8),
+    /// A platform status code with no dedicated variant.
+    Other(u32),
 }
 
 /// Outcome of a single probe.
